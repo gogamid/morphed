@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.0** (`main`) · **3 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.1** (`main`) · **3 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Patch | Details |
 |---|---|
-| **Fix theme preset import** | Fixes importing appearance presets (Settings &gt; Appearance &gt; Themes &gt; Presets), which otherwise fails with an error because the .pltheme archive is not unwrapped before decryption. |
+| **Fix theme preset import** | Fixes importing appearance presets (Settings &gt; Appearance &gt; Themes &gt; Import), which otherwise fails because the appearance decryptor uses a wrong key-material offset in this build and does not unwrap .pltheme archives. |
 | **Unlock Premium** | Unlocks premium features by bypassing the native check and keeping the app's premium feature gates unlocked. |
 
 ---

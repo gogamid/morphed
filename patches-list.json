@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "patches": [
     {
       "name": "Auto claim coupons",
@@ -31,7 +31,7 @@
     },
     {
       "name": "Fix theme preset import",
-      "description": "Fixes importing appearance presets (Settings > Appearance > Themes > Presets), which otherwise fails with an error because the .pltheme archive is not unwrapped before decryption.",
+      "description": "Fixes importing appearance presets (Settings > Appearance > Themes > Import), which otherwise fails because the appearance decryptor uses a wrong key-material offset in this build and does not unwrap .pltheme archives.",
       "default": true,
       "category": null,
       "compatiblePackages": [

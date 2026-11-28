@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-11-28T16:10:50",
-  "description": "## [1.1.0](https://github.com/gogamid/morphed/compare/v1.0.3...v1.1.0) (2026-11-28)\n\n### ✨ New Features\n\n* **projectivy:** unlock premium and fix theme preset import ([081f343](https://github.com/gogamid/morphed/commit/081f3430a0739fcf3611cd0c1d173e301807974b))",
-  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.1.0/patches-1.1.0.mpp",
+  "created_at": "2026-11-28T19:14:51",
+  "description": "## [1.1.1](https://github.com/gogamid/morphed/compare/v1.1.0...v1.1.1) (2026-11-28)\n\n### 🐛 Bug Fixes\n\n* **projectivy:** correct the appearance decryptor key-material offset ([92c0734](https://github.com/gogamid/morphed/commit/92c0734bc64bd77a7e6e0d701abc429f2953e397))\n* **projectivy:** keep the native licensing wrapper untouched ([da5c192](https://github.com/gogamid/morphed/commit/da5c192933734f6103be984c5d2e8cbcc0034fd9))\n* **projectivy:** repair theme preset import ([74d3bb5](https://github.com/gogamid/morphed/commit/74d3bb58fe84dda748a7b635079057c855c9ce57))",
+  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.1.1/patches-1.1.1.mpp",
   "signature_download_url": "",
-  "version": "1.1.0"
+  "version": "1.1.1"
 }

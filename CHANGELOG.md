@@ -1,3 +1,11 @@
+## [1.1.1](https://github.com/gogamid/morphed/compare/v1.1.0...v1.1.1) (2026-11-28)
+
+### 🐛 Bug Fixes
+
+* **projectivy:** correct the appearance decryptor key-material offset ([92c0734](https://github.com/gogamid/morphed/commit/92c0734bc64bd77a7e6e0d701abc429f2953e397))
+* **projectivy:** keep the native licensing wrapper untouched ([da5c192](https://github.com/gogamid/morphed/commit/da5c192933734f6103be984c5d2e8cbcc0034fd9))
+* **projectivy:** repair theme preset import ([74d3bb5](https://github.com/gogamid/morphed/commit/74d3bb58fe84dda748a7b635079057c855c9ce57))
+
 ## [1.1.0](https://github.com/gogamid/morphed/compare/v1.0.3...v1.1.0) (2026-11-28)
 
 ### ✨ New Features
