@@ -25,15 +25,19 @@ signature instead of a field-type check.
 Bundled presets live in `res/raw/theme_*.pltheme`, which are ZIP archives containing
 `appearance.plbackup`. Import flow:
 
-`ImportThemeActivity` -> `ImportSettingsActivity.t()` -> `yi3.l(Uri)` -> `os1.B(context, uri)` ->
-`y71.b(byte[])` -> AES decrypt.
+`ImportThemeActivity` -> `ImportSettingsActivity.t()` -> `yi3.j(Uri)` -> extracts
+`appearance.plbackup` to a temp file -> `yi3.l(fileUri)` -> `os1.B` -> `y71.b(byte[])` -> AES
+decrypt.
 
-`os1.B` returns the **whole ZIP**, and `y71.b` decrypts its input as
-`key material (16) | IV (16) | AES-CBC ciphertext`. A ZIP is not a valid block-aligned blob, so
-decryption throws `IllegalBlockSizeException: WRONG_FINAL_BLOCK_LENGTH`; the UI reports
-"An error occurred while retrieving config file".
+The blob layout is `key material (16) | IV (16) | AES-CBC ciphertext`, but `y71.b` computes the
+material length as `ProjectivyAccessibilityService.s0 + 16`. In the **arm32 distribution build
+`<code>s0</code>` is initialised to `2`**, so it consumes 18 + 16 bytes. For a 5,088-byte preset
+that leaves 5,054 bytes of ciphertext, which is not block aligned:
+`IllegalBlockSizeException: WRONG_FINAL_BLOCK_LENGTH`. The UI reports the generic
+"An error occurred" toast.
 
-The `Fix theme preset import` patch prepends an unwrap in `y71.b([B)[B`:
+The `Fix theme preset import` patch replaces the `s0` initialiser with `0` and also prepends an
+archive unwrap in `y71.b([B)[B`:
 
 ```smali
 invoke-static {p0}, Lapp/gogamid/morphed/extension/projectivy/ThemeArchive;->unwrap([B)[B
@@ -43,6 +47,13 @@ move-result-object p0
 `ThemeArchive.unwrap` returns the `appearance.plbackup` entry when the input starts with a ZIP
 local-file header and falls back to the original bytes otherwise, so plain settings backups keep
 working.
+
+## Do not force the native licensing wrapper
+
+The wrapper is `PTApplication.f()Z` around `vs(Z)Z`. Forcing it to return `true` on the 4.73
+arm32 build hides premium-only UI (the Presets/theme page disappears). The usable combination on
+this build is the unlocked premium state plus the neutralised billing setter; the wrapper is left
+untouched.
 
 ## Fingerprint gotcha
 
