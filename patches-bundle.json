@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-11-28T19:58:36",
-  "description": "## [1.2.0](https://github.com/gogamid/morphed/compare/v1.1.1...v1.2.0) (2026-11-28)\n\n### ✨ New Features\n\n* **projectivy:** restore pack icons for renamed apps ([20ab6c5](https://github.com/gogamid/morphed/commit/20ab6c578c95b37f677f0f7196f189415683de1d))\n* **projectivy:** support 4.74 with a name-agnostic preset fix ([f10e561](https://github.com/gogamid/morphed/commit/f10e5619eb1b0ba57c1913634fcdaa4624c379f4))",
-  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.2.0/patches-1.2.0.mpp",
+  "created_at": "2026-11-28T20:01:04",
+  "description": "## [1.2.1](https://github.com/gogamid/morphed/compare/v1.2.0...v1.2.1) (2026-11-28)\n\n### 🐛 Bug Fixes\n\n* **projectivy:** make the renamed-icon fallback opt-in ([6962a81](https://github.com/gogamid/morphed/commit/6962a81b156d642985f84ea4d049170bc6b68245))",
+  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.2.1/patches-1.2.1.mpp",
   "signature_download_url": "",
-  "version": "1.2.0"
+  "version": "1.2.1"
 }

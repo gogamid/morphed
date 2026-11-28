@@ -1,3 +1,9 @@
+## [1.2.1](https://github.com/gogamid/morphed/compare/v1.2.0...v1.2.1) (2026-11-28)
+
+### 🐛 Bug Fixes
+
+* **projectivy:** make the renamed-icon fallback opt-in ([6962a81](https://github.com/gogamid/morphed/commit/6962a81b156d642985f84ea4d049170bc6b68245))
+
 ## [1.2.0](https://github.com/gogamid/morphed/compare/v1.1.1...v1.2.0) (2026-11-28)
 
 ### ✨ New Features

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "patches": [
     {
       "name": "Auto claim coupons",
@@ -31,8 +31,8 @@
     },
     {
       "name": "Fix icon pack for renamed apps",
-      "description": "Uses the icon pack's art when its appfilter still names an old package or activity (CloudStream, GeForce NOW), so themed presets show the pack icon and tint instead of the app banner.",
-      "default": true,
+      "description": "Optional: uses the icon pack's art when its appfilter still names an old package or activity (CloudStream, GeForce NOW). Off by default because it switches those two cards from their colourful banners to the pack's tinted artwork.",
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
