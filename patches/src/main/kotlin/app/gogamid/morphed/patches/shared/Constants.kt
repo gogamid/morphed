@@ -26,7 +26,7 @@ object Constants {
         // Publisher signing certificate, pinned by the upstream patch source.
         signatures = setOf("f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"),
         targets = listOf(
-            AppTarget(version = "4.73", versionCode = 98, minSdk = 23),
+            AppTarget(version = "4.74", versionCode = 101, minSdk = 23),
         ),
     )
 }

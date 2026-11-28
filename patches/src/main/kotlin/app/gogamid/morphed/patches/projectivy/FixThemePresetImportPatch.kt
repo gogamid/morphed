@@ -2,58 +2,66 @@
  * Copyright (C) 2026 gogamid
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Projectivy 4.73 (arm32 rebuild) cannot import appearance presets:
+ * Appearance backups are laid out as `key material (16) | IV (16) | AES-CBC
+ * ciphertext`, but the decryptor derives the material length from a static byte
+ * in ProjectivyAccessibilityService:
  *
- *  - `appearance.plbackup` is encrypted as `key material (16) | IV (16) | AES-CBC
- *    ciphertext`, but `y71.b` splits it using `ProjectivyAccessibilityService.s0 + 16`
- *    for the material length. The arm32 build initialises `s0` to 2, so it reads
- *    18 + 16 bytes and the remaining ciphertext is not block aligned:
- *    `IllegalBlockSizeException: WRONG_FINAL_BLOCK_LENGTH`.
+ *   4.73: `s0:B = 2`      4.74: `r0:B = 2`
  *
- *  - Importing a `.pltheme` archive from storage hands the whole ZIP to the same
- *    decryptor, which is also not a valid blob. The extension unwraps the
- *    `appearance.plbackup` entry first and passes plain blobs through.
+ * That makes it consume 18 + 16 bytes, leaving ciphertext that is not block
+ * aligned, so every preset import throws
+ * `IllegalBlockSizeException: WRONG_FINAL_BLOCK_LENGTH` and the UI only shows
+ * "An error occurred".
+ *
+ * The patch discovers the decryptor by its own key-derivation string, reads the
+ * offset field from its first instruction, and initialises that field to 0.
+ * No class or field names are hard-coded, so R8 renames between builds do not
+ * break it.
  */
 package app.gogamid.morphed.patches.projectivy
 
 import app.gogamid.morphed.patches.shared.Constants.COMPATIBILITY_PROJECTIVY
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.util.getReference
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-
-private const val THEME_ARCHIVE = "Lapp/gogamid/morphed/extension/projectivy/ThemeArchive;"
-private const val S0_FIELD = "Lcom/spocky/projengmenu/services/ProjectivyAccessibilityService;->s0:B"
 
 @Suppress("unused")
 val fixThemePresetImportPatch = bytecodePatch(
     name = "Fix theme preset import",
-    description = "Fixes importing appearance presets (Settings > Appearance > Themes > Import), which otherwise fails because the appearance decryptor uses a wrong key-material offset in this build and does not unwrap .pltheme archives.",
+    description = "Fixes importing appearance presets (Settings > Appearance > Themes > Import), which fails with an error because the appearance decryptor uses a wrong key-material offset.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_PROJECTIVY)
-    extendWith("extensions/extension.mpe")
 
     execute {
-        AccessibilityClinitFingerprint.method.apply {
-            val sput = instructions.withIndex().single { (_, instruction) ->
-                instruction.getReference<FieldReference>()?.toString() == S0_FIELD
-            }.index
-            check(sput > 0) { "Projectivy s0 initialiser changed" }
-            val register = getInstruction<OneRegisterInstruction>(sput - 1).registerA
-            replaceInstruction(sput - 1, "const/4 v$register, 0x0")
+        val decryptor = ThemeDecryptorFingerprint.method
+        val offsetField = (decryptor.instructions.first() as? ReferenceInstruction)?.reference
+            as? FieldReference
+        check(offsetField != null && offsetField.type == "B") {
+            "Projectivy appearance decryptor no longer starts with a byte offset field"
         }
+        val reference = "${offsetField.definingClass}->${offsetField.name}:B"
 
-        ThemeBackupDecryptFingerprint.method.addInstructions(
-            0,
-            """
-                invoke-static {p0}, $THEME_ARCHIVE->unwrap([B)[B
-                move-result-object p0
-            """.trimIndent(),
-        )
+        val clinit = Fingerprint(
+            definingClass = offsetField.definingClass,
+            name = "<clinit>",
+            returnType = "V",
+        ).method
+        val index = clinit.instructions.indexOfFirst { instruction ->
+            (instruction as? ReferenceInstruction)?.reference?.toString() == reference
+        }
+        check(index > 0) { "Projectivy offset initialiser not found" }
+
+        val sput = clinit.instructions[index] as OneRegisterInstruction
+        val previous = clinit.instructions[index - 1]
+        val alreadyFixed = previous is NarrowLiteralInstruction && previous.narrowLiteral == 0
+        if (!alreadyFixed) {
+            clinit.replaceInstruction(index - 1, "const/4 v${sput.registerA}, 0x0")
+        }
     }
 }
