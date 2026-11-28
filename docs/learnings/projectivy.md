@@ -65,3 +65,31 @@ package: `Ly71;`, not `Ldefpackage/y71;`. Matching the jadx display name fails w
 
 Patch application is verified against the published 4.73 APK with the Morphe CLI. On-device
 verification of preset import and premium unlock is pending.
+
+## 4.74 differences
+
+4.74 renames the same pieces rather than changing behaviour:
+
+- decryptor class `Ly71;` -> `Lv81;` (same `b([B)[B`)
+- offset byte `s0:B` -> `r0:B`, still initialised to `2`
+- icon-pack lookup class `Ljl4;` -> `Lho4;`, same `a(String, String)Uri` and same
+  `c:Resources` / `d:String` static fields
+
+The preset fix therefore discovers the decryptor by the `walt_sent_me` constant and reads the
+offset field from its first instruction, and the icon fix matches the lookup by its
+`Resources`/`String` fields plus the `Locale.ROOT` use.
+
+## Themed icons: renamed app components
+
+Journey's styling comes from the Blueprint pack (`dev.projectivy.blueprint.app`), whose art is
+white-on-transparent and gets tinted. Projectivy resolves pack art by exact
+`package/activity`; compiled appfilters keep stale keys:
+
+- CloudStream: pack has `AccountSelectActivity`, app exposes `AccountSelectActivity2`
+- GeForce NOW: pack has the old `com.nvidia.tegrazone3` package
+
+On a miss, the card falls back to `yb3.f(activityInfo)`, which returns the app's
+`android:banner`, and `q4.q()` returns 0 so the pack tint is skipped. The
+`Fix icon pack for renamed apps` patch prepends an alias lookup
+(`IconPackAliases.resolve`) that only returns a URI when the active pack ships the named
+drawable, so packs with correct keys or without that art behave as before.
