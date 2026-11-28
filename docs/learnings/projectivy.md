@@ -93,3 +93,7 @@ On a miss, the card falls back to `yb3.f(activityInfo)`, which returns the app's
 `Fix icon pack for renamed apps` patch prepends an alias lookup
 (`IconPackAliases.resolve`) that only returns a URI when the active pack ships the named
 drawable, so packs with correct keys or without that art behave as before.
+
+The icon fallback is shipped **off by default**: it replaces those two apps' colourful banners
+with the pack's tinted artwork, which is a matter of taste. Enable `Fix icon pack for renamed apps`
+when a preset's pack look is preferred.

@@ -40,8 +40,8 @@ private object IconPackLookupFingerprint : Fingerprint(
 @Suppress("unused")
 val fixIconPackComponentMismatchPatch = bytecodePatch(
     name = "Fix icon pack for renamed apps",
-    description = "Uses the icon pack's art when its appfilter still names an old package or activity (CloudStream, GeForce NOW), so themed presets show the pack icon and tint instead of the app banner.",
-    default = true,
+    description = "Optional: uses the icon pack's art when its appfilter still names an old package or activity (CloudStream, GeForce NOW). Off by default because it switches those two cards from their colourful banners to the pack's tinted artwork.",
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_PROJECTIVY)
     extendWith("extensions/extension.mpe")
