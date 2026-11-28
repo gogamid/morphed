@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-11-28T19:14:51",
-  "description": "## [1.1.1](https://github.com/gogamid/morphed/compare/v1.1.0...v1.1.1) (2026-11-28)\n\n### 🐛 Bug Fixes\n\n* **projectivy:** correct the appearance decryptor key-material offset ([92c0734](https://github.com/gogamid/morphed/commit/92c0734bc64bd77a7e6e0d701abc429f2953e397))\n* **projectivy:** keep the native licensing wrapper untouched ([da5c192](https://github.com/gogamid/morphed/commit/da5c192933734f6103be984c5d2e8cbcc0034fd9))\n* **projectivy:** repair theme preset import ([74d3bb5](https://github.com/gogamid/morphed/commit/74d3bb58fe84dda748a7b635079057c855c9ce57))",
-  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.1.1/patches-1.1.1.mpp",
+  "created_at": "2026-11-28T19:58:36",
+  "description": "## [1.2.0](https://github.com/gogamid/morphed/compare/v1.1.1...v1.2.0) (2026-11-28)\n\n### ✨ New Features\n\n* **projectivy:** restore pack icons for renamed apps ([20ab6c5](https://github.com/gogamid/morphed/commit/20ab6c578c95b37f677f0f7196f189415683de1d))\n* **projectivy:** support 4.74 with a name-agnostic preset fix ([f10e561](https://github.com/gogamid/morphed/commit/f10e5619eb1b0ba57c1913634fcdaa4624c379f4))",
+  "download_url": "https://github.com/gogamid/morphed/releases/download/v1.2.0/patches-1.2.0.mpp",
   "signature_download_url": "",
-  "version": "1.1.1"
+  "version": "1.2.0"
 }

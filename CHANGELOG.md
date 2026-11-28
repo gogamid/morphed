@@ -1,3 +1,10 @@
+## [1.2.0](https://github.com/gogamid/morphed/compare/v1.1.1...v1.2.0) (2026-11-28)
+
+### ✨ New Features
+
+* **projectivy:** restore pack icons for renamed apps ([20ab6c5](https://github.com/gogamid/morphed/commit/20ab6c578c95b37f677f0f7196f189415683de1d))
+* **projectivy:** support 4.74 with a name-agnostic preset fix ([f10e561](https://github.com/gogamid/morphed/commit/f10e5619eb1b0ba57c1913634fcdaa4624c379f4))
+
 ## [1.1.1](https://github.com/gogamid/morphed/compare/v1.1.0...v1.1.1) (2026-11-28)
 
 ### 🐛 Bug Fixes
