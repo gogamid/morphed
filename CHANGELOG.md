@@ -1,3 +1,9 @@
+## [1.2.2-dev.1](https://github.com/gogamid/morphed/compare/v1.2.1...v1.2.2-dev.1) (2026-11-28)
+
+### 🐛 Bug Fixes
+
+* **projectivy:** enable the icon-pack fix by default ([e2c96f8](https://github.com/gogamid/morphed/commit/e2c96f8c256f196702c7a5b078a57953baa972a8))
+
 ## [1.2.1](https://github.com/gogamid/morphed/compare/v1.2.0...v1.2.1) (2026-11-28)
 
 ### 🐛 Bug Fixes
