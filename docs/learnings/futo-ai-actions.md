@@ -49,6 +49,11 @@ Choose a **Keyboard icon** for each prompt on its edit screen. Restart FUTO
 after changing the icon of an enabled shortcut. Shortcuts keep a stable string ID when renamed. Up to 64 saved prompts can
 be exposed in FUTO at once; the management library can hold more.
 Until restart, a removed shortcut does not send a request if tapped.
+The picker exposes 56 built-in vector drawables from the pinned APK. It uses
+24 dp previews and FUTO's keyboard tints. User icon imports are not implemented:
+the stock renderer expects a drawable resource ID. A future import path would
+need a separate rendering hook; a square monochrome PNG with transparent
+background and padding, resized to a small bounded bitmap, is a practical input.
 
 **Ask AI** is a separate built-in action in FUTO's Edit actions. It opens an
 instruction box instead of running a saved prompt. It reads the current selection
@@ -98,6 +103,8 @@ for named commands and per-command provider overrides; [ProseFlow](https://githu
 for action management, favorites, and result review. No code was copied.
 The review panel uses FUTO's active Material color roles with a light/dark
 fallback, and settings uses the APK's existing Material3 DayNight style.
+The card and prompt fields use opaque surfaces and validate foreground contrast
+against each background, including the background of inline highlights.
 
 Manual validation after CLI checks: test action management and profile changes;
 verify the three output choices; move the selection during a request;

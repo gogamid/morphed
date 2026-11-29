@@ -14,6 +14,7 @@ import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.UnderlineSpan;
 import android.graphics.drawable.ColorDrawable;
 import android.view.View;
@@ -401,7 +402,7 @@ public final class Grammar {
             scroll.addView(result);
             card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
             View divider = new View(ime);
-            divider.setBackgroundColor(theme.card);
+            divider.setBackgroundColor(theme.outline);
             card.addView(divider, new LinearLayout.LayoutParams(-1, theme.dp(1)));
             LinearLayout footer = row();
             String verb = fromClipboard ? "Insert" : "Replace";
@@ -457,8 +458,21 @@ public final class Grammar {
                     provider.config("Ask AI").destination(), 13, theme.muted));
             EditText prompt = new EditText(ime);
             prompt.setHint("What should change?");
-            prompt.setTextColor(theme.ink);
-            prompt.setHintTextColor(theme.muted);
+            prompt.setTextColor(theme.cardInk);
+            prompt.setHintTextColor(theme.cardMuted);
+            prompt.setHighlightColor(theme.addition);
+            android.graphics.drawable.GradientDrawable promptSurface = theme.rounded(theme.card, 12);
+            promptSurface.setStroke(theme.dp(1), theme.outline);
+            prompt.setBackground(promptSurface);
+            prompt.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.graphics.drawable.Drawable cursor = prompt.getTextCursorDrawable();
+                if (cursor != null) {
+                    cursor = cursor.mutate();
+                    cursor.setTint(theme.cardInk);
+                    prompt.setTextCursorDrawable(cursor);
+                }
+            }
             prompt.setTextSize(16);
             prompt.setMinLines(2);
             prompt.setMaxLines(3);
@@ -561,6 +575,10 @@ public final class Grammar {
         }
 
         CharSequence diffText() {
+            int edited = 0;
+            for (TextChanges.Part part : changes) if (part.kind == TextChanges.ADDED) edited += part.text.length();
+            // A generated or entirely rewritten draft doesn't benefit from a solid highlight block.
+            if (edited == lastResult.length()) return lastResult;
             SpannableStringBuilder text = new SpannableStringBuilder();
             for (TextChanges.Part part : changes) {
                 if (part.kind == TextChanges.REMOVED) continue;
@@ -569,6 +587,8 @@ public final class Grammar {
                 if (part.kind == TextChanges.SAME) continue;
                 if (part.text.trim().isEmpty()) continue;
                 text.setSpan(new BackgroundColorSpan(theme.addition), start,
+                        text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new ForegroundColorSpan(theme.additionInk), start,
                         text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                 text.setSpan(new UnderlineSpan(), start,
                         text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);

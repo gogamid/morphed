@@ -116,6 +116,7 @@ public final class GrammarSettings extends Activity {
                     TextView row = theme.control((action.favorite ? "★  " : "") + action.name +
                             (action.shortcut ? "  ·  Shortcut" : ""), false, () -> editAction(action));
                     row.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+                    setIcon(row, action.icon, theme.cardInk);
                     LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
                     layout.topMargin = theme.dp(6);
                     rows.addView(row, layout);
@@ -144,18 +145,20 @@ public final class GrammarSettings extends Activity {
         }
         Spinner provider = spinner("Provider", names.toArray(new String[0]));
         if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
-        Spinner icon = spinner("Keyboard icon", ActionIcons.LABELS);
-        if (old != null) icon.setSelection(old.icon);
-        android.widget.ImageView iconPreview = new android.widget.ImageView(this);
-        iconPreview.setColorFilter(theme.ink);
-        iconPreview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        form.addView(iconPreview, new LinearLayout.LayoutParams(theme.dp(32), theme.dp(32)));
-        icon.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                iconPreview.setImageResource(ActionIcons.drawable(position));
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-        });
+        int[] icon = {old == null ? 0 : old.icon};
+        label("Keyboard icon");
+        TextView iconButton = theme.control("", false, null);
+        iconButton.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        Runnable refreshIcon = () -> {
+            iconButton.setText(ActionIcons.LABELS[icon[0]] + "  ·  Change");
+            setIcon(iconButton, icon[0], theme.cardInk);
+        };
+        refreshIcon.run();
+        iconButton.setOnClickListener(v -> chooseIcon(icon[0], choice -> {
+            icon[0] = choice;
+            refreshIcon.run();
+        }));
+        form.addView(iconButton, new LinearLayout.LayoutParams(-1, -2));
         Spinner effort = spinner("Thinking level", EFFORT_LABELS);
         if (old != null) {
             for (int i = 0; i < EFFORTS.length; i++) if (EFFORTS[i].equals(old.effort)) effort.setSelection(i);
@@ -175,10 +178,10 @@ public final class GrammarSettings extends Activity {
                 return;
             }
             boolean restart = shortcut.isChecked() != (old != null && old.shortcut)
-                    || (shortcut.isChecked() && old != null && old.icon != icon.getSelectedItemPosition());
+                    || (shortcut.isChecked() && old != null && old.icon != icon[0]);
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
                     value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked(),
-                    EFFORTS[effort.getSelectedItemPosition()], icon.getSelectedItemPosition());
+                    EFFORTS[effort.getSelectedItemPosition()], icon[0]);
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
@@ -325,6 +328,63 @@ public final class GrammarSettings extends Activity {
         return view;
     }
 
+    private void setIcon(TextView view, int index, int tint) {
+        android.graphics.drawable.Drawable drawable = getDrawable(ActionIcons.drawable(index));
+        if (drawable == null) return;
+        drawable = drawable.mutate();
+        drawable.setTint(tint);
+        drawable.setBounds(0, 0, theme.dp(24), theme.dp(24));
+        view.setCompoundDrawablesRelative(drawable, null, null, null);
+        view.setCompoundDrawablePadding(theme.dp(10));
+    }
+
+    private void chooseIcon(int selected, java.util.function.IntConsumer choose) {
+        LinearLayout palette = new LinearLayout(this);
+        palette.setOrientation(LinearLayout.VERTICAL);
+        palette.setPadding(theme.dp(14), theme.dp(8), theme.dp(14), theme.dp(14));
+        palette.setBackground(theme.rounded(theme.surface, 24));
+        TextView title = theme.text("Choose an icon", 20, theme.ink);
+        palette.addView(title);
+        android.widget.GridView grid = new android.widget.GridView(this);
+        grid.setNumColumns(4);
+        grid.setHorizontalSpacing(theme.dp(4));
+        grid.setVerticalSpacing(theme.dp(4));
+        grid.setStretchMode(android.widget.GridView.STRETCH_COLUMN_WIDTH);
+        grid.setAdapter(new android.widget.BaseAdapter() {
+            @Override public int getCount() { return ActionIcons.LABELS.length; }
+            @Override public Object getItem(int position) { return ActionIcons.LABELS[position]; }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+                TextView tile = recycled instanceof TextView ? (TextView) recycled : theme.text("", 11, theme.cardInk);
+                tile.setText(ActionIcons.LABELS[position]);
+                tile.setGravity(android.view.Gravity.CENTER);
+                tile.setSingleLine(true);
+                tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tile.setPadding(theme.dp(3), theme.dp(6), theme.dp(3), theme.dp(4));
+                tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, theme.dp(61)));
+                int tint = position == selected ? theme.onPrimary : theme.cardInk;
+                tile.setTextColor(tint);
+                tile.setBackground(theme.rounded(position == selected ? theme.primary : theme.card, 12));
+                android.graphics.drawable.Drawable icon = getDrawable(ActionIcons.drawable(position));
+                if (icon != null) {
+                    icon = icon.mutate();
+                    icon.setTint(tint);
+                    icon.setBounds(0, 0, theme.dp(24), theme.dp(24));
+                }
+                tile.setCompoundDrawables(null, icon, null, null);
+                tile.setSelected(position == selected);
+                return tile;
+            }
+        });
+        palette.addView(grid, new LinearLayout.LayoutParams(-1, Math.min(theme.dp(330),
+                getResources().getDisplayMetrics().heightPixels / 2)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(palette).create();
+        grid.setOnItemClickListener((parent, view, item, id) -> { choose.accept(item); dialog.dismiss(); });
+        palette.addView(theme.compact("Cancel", false, false, dialog::dismiss));
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dialog.show();
+    }
+
     private EditText field(String label, String initial, int type, int max) {
         TextView caption = label(label);
         EditText edit = new EditText(this);
@@ -332,8 +392,8 @@ public final class GrammarSettings extends Activity {
         caption.setLabelFor(edit.getId());
         edit.setSaveEnabled(false);
         edit.setInputType(type);
-        edit.setTextColor(theme.ink);
-        edit.setHintTextColor(theme.muted);
+        edit.setTextColor(theme.cardInk);
+        edit.setHintTextColor(theme.cardMuted);
         edit.setBackground(theme.rounded(theme.card, 12));
         edit.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
         edit.setMinHeight(theme.dp(48));
@@ -352,7 +412,7 @@ public final class GrammarSettings extends Activity {
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, values) {
             @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
                 View view = super.getView(position, convertView, parent);
-                if (view instanceof TextView) ((TextView) view).setTextColor(theme.ink);
+                if (view instanceof TextView) ((TextView) view).setTextColor(theme.cardInk);
                 return view;
             }
             @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {

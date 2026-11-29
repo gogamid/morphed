@@ -19,6 +19,7 @@ final class ReviewTheme {
     static final String PALETTE = "morphed_futo_palette";
     final Context context;
     final int surface, card, ink, muted, primary, onPrimary, addition, removal;
+    final int cardInk, cardMuted, additionInk, outline;
 
     ReviewTheme(Context context) {
         this(context, null);
@@ -64,8 +65,21 @@ final class ReviewTheme {
                 }
             }
         }
-        surface = colors[0]; card = colors[1]; ink = colors[2]; muted = colors[3];
-        primary = colors[4]; onPrimary = colors[5]; addition = colors[6]; removal = colors[7];
+        surface = PanelContrast.opaque(colors[0], night ? 0xff1e1b22 : 0xfffffbff);
+        ink = PanelContrast.readable(colors[2], surface);
+        muted = PanelContrast.readable(colors[3], surface);
+        int container = PanelContrast.opaque(colors[1], surface);
+        card = PanelContrast.ratio(container, surface) < 1.15 ? PanelContrast.blend(surface, ink, .09f) : container;
+        cardInk = PanelContrast.readable(colors[2], card);
+        cardMuted = PanelContrast.readable(colors[3], card);
+        int accent = PanelContrast.opaque(colors[4], surface);
+        primary = PanelContrast.ratio(accent, surface) < 3 ? ink : accent;
+        onPrimary = PanelContrast.readable(colors[5], primary);
+        int highlight = PanelContrast.blend(surface, PanelContrast.opaque(colors[6], surface), .65f);
+        addition = PanelContrast.ratio(highlight, surface) < 1.2 ? PanelContrast.blend(surface, primary, .22f) : highlight;
+        additionInk = PanelContrast.readable(ink, addition);
+        removal = PanelContrast.opaque(colors[7], surface);
+        outline = PanelContrast.blend(surface, ink, .26f);
     }
 
     int[] palette() { return new int[]{surface, card, ink, muted, primary, onPrimary, addition, removal}; }
@@ -96,15 +110,17 @@ final class ReviewTheme {
     }
 
     private TextView button(String label, boolean prominent, boolean compact, boolean flexible, Runnable click) {
-        TextView view = text(label, 14, prominent ? onPrimary : ink);
+        int background = prominent ? primary : compact ? Color.TRANSPARENT : card;
+        int foreground = prominent ? onPrimary : compact ? ink : cardInk;
+        TextView view = text(label, 14, foreground);
         view.setGravity(Gravity.CENTER);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         int horizontal = dp(compact ? (flexible ? 2 : 5) : 16);
         view.setPadding(horizontal, dp(6), horizontal, dp(6));
         view.setMinHeight(dp(48));
         if (compact && !flexible) view.setMinWidth(dp(48));
-        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000),
-                rounded(prominent ? primary : compact ? Color.TRANSPARENT : card, 24), rounded(Color.WHITE, 24)));
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf((foreground & 0x00ffffff) | 0x26000000),
+                rounded(background, 24), rounded(Color.WHITE, 24)));
         view.setFocusable(true);
         if (click != null) view.setOnClickListener(ignored -> click.run());
         view.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
