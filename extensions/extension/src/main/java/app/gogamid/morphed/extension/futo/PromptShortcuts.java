@@ -36,16 +36,21 @@ public final class PromptShortcuts {
             }
             if (constructor == null) return;
             Map<String, Object> shortcuts = new LinkedHashMap<>();
+            Map<Integer, android.graphics.Bitmap> bitmaps = new LinkedHashMap<>();
             for (ActionLibrary.Preset preset : library.actions) {
                 if (!preset.shortcut || labels.size() >= LIMIT) continue;
                 String key = "morphed_prompt_" + preset.id;
                 if (shortcuts.containsKey(key)) continue;
                 int label = FIRST_LABEL + labels.size();
-                Object action = constructor.newInstance(ActionIcons.drawable(preset.icon), label, null,
+                android.graphics.Bitmap bitmap = ImportedIcons.decode(preset.customIcon);
+                int icon = bitmap == null ? ActionIcons.drawable(preset.icon) : ImportedIcons.slot(labels.size());
+                if (bitmap != null) bitmaps.put(icon, bitmap);
+                Object action = constructor.newInstance(icon, label, null,
                         new Grammar.Press(preset.id), null, null, null, 0x6cc);
                 shortcuts.put(key, action);
                 labels.put(label, preset);
             }
+            ImportedIcons.install(bitmaps);
             actions.putAll(shortcuts);
             registered = labels;
         } catch (Exception ignored) {

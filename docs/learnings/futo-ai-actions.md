@@ -49,11 +49,12 @@ Choose a **Keyboard icon** for each prompt on its edit screen. Restart FUTO
 after changing the icon of an enabled shortcut. Shortcuts keep a stable string ID when renamed. Up to 64 saved prompts can
 be exposed in FUTO at once; the management library can hold more.
 Until restart, a removed shortcut does not send a request if tapped.
-The picker exposes 56 built-in vector drawables from the pinned APK. It uses
-24 dp previews and FUTO's keyboard tints. User icon imports are not implemented:
-the stock renderer expects a drawable resource ID. A future import path would
-need a separate rendering hook; a square monochrome PNG with transparent
-background and padding, resized to a small bounded bitmap, is a practical input.
+The picker exposes 56 built-in vector drawables and **Import PNG**. Choose a
+PNG with a visible symbol and transparent background, at most 2 MiB and
+1024 × 1024 pixels. A simple, square 96 × 96 image is ideal. The importer
+centers and pads the silhouette on a square canvas; source colors are discarded
+so the keyboard can tint it with the active theme. Only the normalized image is
+saved locally with the prompt. Choose a built-in icon again to replace it.
 
 **Ask AI** is a separate built-in action in FUTO's Edit actions. It opens an
 instruction box instead of running a saved prompt. It reads the current selection

@@ -40,6 +40,9 @@ public final class GrammarSettings extends Activity {
     private ActionLibrary library;
     private ReviewTheme theme;
     private Runnable goBack;
+    private static final int PICK_ICON = 814;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private java.util.function.Consumer<String> pendingIcon;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -116,7 +119,7 @@ public final class GrammarSettings extends Activity {
                     TextView row = theme.control((action.favorite ? "★  " : "") + action.name +
                             (action.shortcut ? "  ·  Shortcut" : ""), false, () -> editAction(action));
                     row.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-                    setIcon(row, action.icon, theme.cardInk);
+                    setIcon(row, action.icon, action.customIcon, theme.cardInk);
                     LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
                     layout.topMargin = theme.dp(6);
                     rows.addView(row, layout);
@@ -146,16 +149,21 @@ public final class GrammarSettings extends Activity {
         Spinner provider = spinner("Provider", names.toArray(new String[0]));
         if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
         int[] icon = {old == null ? 0 : old.icon};
+        String[] customIcon = {old == null ? "" : old.customIcon};
         label("Keyboard icon");
         TextView iconButton = theme.control("", false, null);
         iconButton.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         Runnable refreshIcon = () -> {
-            iconButton.setText(ActionIcons.LABELS[icon[0]] + "  ·  Change");
-            setIcon(iconButton, icon[0], theme.cardInk);
+            iconButton.setText((customIcon[0].isEmpty() ? ActionIcons.LABELS[icon[0]] : "Imported PNG") + "  ·  Change");
+            setIcon(iconButton, icon[0], customIcon[0], theme.cardInk);
         };
         refreshIcon.run();
-        iconButton.setOnClickListener(v -> chooseIcon(icon[0], choice -> {
+        iconButton.setOnClickListener(v -> chooseIcon(customIcon[0].isEmpty() ? icon[0] : -1, choice -> {
             icon[0] = choice;
+            customIcon[0] = "";
+            refreshIcon.run();
+        }, png -> {
+            customIcon[0] = png;
             refreshIcon.run();
         }));
         form.addView(iconButton, new LinearLayout.LayoutParams(-1, -2));
@@ -178,10 +186,11 @@ public final class GrammarSettings extends Activity {
                 return;
             }
             boolean restart = shortcut.isChecked() != (old != null && old.shortcut)
-                    || (shortcut.isChecked() && old != null && old.icon != icon[0]);
+                    || (shortcut.isChecked() && old != null &&
+                    (old.icon != icon[0] || !old.customIcon.equals(customIcon[0])));
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
                     value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked(),
-                    EFFORTS[effort.getSelectedItemPosition()], icon[0]);
+                    EFFORTS[effort.getSelectedItemPosition()], icon[0], customIcon[0]);
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
@@ -196,7 +205,7 @@ public final class GrammarSettings extends Activity {
             button("Duplicate", () -> {
                 String copyName = old.name.substring(0, Math.min(old.name.length(), 73)) + " (copy)";
                 ActionLibrary.Preset duplicate = new ActionLibrary.Preset(id(), copyName, old.prompt, old.provider,
-                        false, false, old.effort, old.icon);
+                        false, false, old.effort, old.icon, old.customIcon);
                 library.actions.add(duplicate);
                 persist(() -> editAction(duplicate), () -> library.actions.remove(duplicate));
             });
@@ -328,8 +337,10 @@ public final class GrammarSettings extends Activity {
         return view;
     }
 
-    private void setIcon(TextView view, int index, int tint) {
-        android.graphics.drawable.Drawable drawable = getDrawable(ActionIcons.drawable(index));
+    private void setIcon(TextView view, int index, String png, int tint) {
+        android.graphics.Bitmap bitmap = ImportedIcons.decode(png);
+        android.graphics.drawable.Drawable drawable = bitmap != null
+                ? new android.graphics.drawable.BitmapDrawable(getResources(), bitmap) : getDrawable(ActionIcons.drawable(index));
         if (drawable == null) return;
         drawable = drawable.mutate();
         drawable.setTint(tint);
@@ -338,7 +349,7 @@ public final class GrammarSettings extends Activity {
         view.setCompoundDrawablePadding(theme.dp(10));
     }
 
-    private void chooseIcon(int selected, java.util.function.IntConsumer choose) {
+    private void chooseIcon(int selected, java.util.function.IntConsumer choose, java.util.function.Consumer<String> imported) {
         LinearLayout palette = new LinearLayout(this);
         palette.setOrientation(LinearLayout.VERTICAL);
         palette.setPadding(theme.dp(14), theme.dp(8), theme.dp(14), theme.dp(14));
@@ -380,9 +391,46 @@ public final class GrammarSettings extends Activity {
                 getResources().getDisplayMetrics().heightPixels / 2)));
         AlertDialog dialog = new AlertDialog.Builder(this).setView(palette).create();
         grid.setOnItemClickListener((parent, view, item, id) -> { choose.accept(item); dialog.dismiss(); });
-        palette.addView(theme.compact("Cancel", false, false, dialog::dismiss));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(android.view.Gravity.END);
+        footer.addView(theme.compact("Cancel", false, false, dialog::dismiss));
+        footer.addView(theme.compact("Import PNG", true, false, () -> {
+            dialog.dismiss();
+            pendingIcon = imported;
+            try {
+                startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/png"), PICK_ICON);
+            } catch (android.content.ActivityNotFoundException e) {
+                pendingIcon = null;
+                toast("No file picker is available.");
+            }
+        }));
+        palette.addView(footer);
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         dialog.show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_ICON) return;
+        java.util.function.Consumer<String> callback = pendingIcon;
+        pendingIcon = null;
+        if (callback == null || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri uri = data.getData();
+        LinearLayout target = form;
+        new Thread(() -> {
+            try (java.io.InputStream stream = getContentResolver().openInputStream(uri)) {
+                if (stream == null) throw new java.io.IOException("Could not open that PNG.");
+                String png = ImportedIcons.importPng(stream);
+                main.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && form == target) callback.accept(png);
+                });
+            } catch (java.io.IOException e) {
+                main.post(() -> { if (!isFinishing() && !isDestroyed()) toast(e.getMessage()); });
+            } catch (RuntimeException e) {
+                main.post(() -> { if (!isFinishing() && !isDestroyed()) toast("Could not import that PNG."); });
+            }
+        }, "futo-icon-import").start();
     }
 
     private EditText field(String label, String initial, int type, int max) {

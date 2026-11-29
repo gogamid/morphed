@@ -26,6 +26,7 @@ private const val ASK_ICON = 0x7f0800b3
 private const val GRAMMAR_NAME = 0x7f1209cd
 private const val GRAMMAR_RESOURCE = "morphed_grammar_title"
 private const val SHORTCUTS = "Lapp/gogamid/morphed/extension/futo/PromptShortcuts;"
+private const val IMPORTED_ICONS = "Lapp/gogamid/morphed/extension/futo/ImportedIcons;"
 private val actionNames = listOf(GRAMMAR_RESOURCE to "AI Actions") +
     (1..64).map { "morphed_prompt_title_$it" to "AI prompt $it" } +
     ("morphed_ask_title" to "Ask AI")
@@ -167,6 +168,40 @@ val grammarWritingActionPatch = bytecodePatch(
             }
         }
         check(labelCalls >= 4) { "FUTO action label lookups changed" }
+
+        // Keep the stock Compose painter (its cache, sizing and tint). Only swap the
+        // resolution of our private icon tokens; regular packaged icons are unchanged.
+        val painter = mutableClassDefBy("Landroidx/compose/ui/unit/DpKt;").methods.single {
+            it.name == "painterResource" &&
+                it.parameterTypes.joinToString("") == "ILandroidx/compose/runtime/GapComposer;I"
+        }
+        val themeIcon = mutableClassDefBy("Lorg/acra/util/StubCreator;").methods.single {
+            it.name == "getDrawable" && it.parameterTypes.joinToString("") == "${context}I" &&
+                it.returnType == "Landroid/graphics/drawable/Drawable;"
+        }
+        fun hookIconLoad(method: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod, from: String, to: String) {
+            val instructions = method.implementation!!.instructions
+            val at = instructions.indices.single {
+                ((instructions[it] as? ReferenceInstruction)?.reference?.toString() == from)
+            }
+            val invoke = instructions[at] as FiveRegisterInstruction
+            val registers = listOf(invoke.registerC, invoke.registerD, invoke.registerE, invoke.registerF, invoke.registerG)
+                .take(invoke.registerCount).joinToString(", ") { "v$it" }
+            method.replaceInstruction(at, "invoke-static {$registers}, $IMPORTED_ICONS->$to")
+        }
+        val drawable = "Landroid/graphics/drawable/Drawable;"
+        hookIconLoad(painter, "$resource->getValue(ILandroid/util/TypedValue;Z)V",
+            "resourceValue(${resource}ILandroid/util/TypedValue;Z)V")
+        hookIconLoad(painter, "$resource->getDrawable(ILandroid/content/res/Resources\$Theme;)$drawable",
+            "drawable(${resource}ILandroid/content/res/Resources\$Theme;)$drawable")
+        themeIcon.addInstructions(0, """
+            invoke-static/range {p0 .. p1}, $IMPORTED_ICONS->shortcutDrawable(${context}I)$drawable
+            move-result-object v0
+            if-eqz v0, :stock_drawable
+            return-object v0
+            :stock_drawable
+            nop
+        """.trimIndent())
 
         val methods = mutableClassDefBy(IME).methods
         fun hook(name: String, params: String, code: String) {
