@@ -34,13 +34,16 @@ public final class GrammarSettings extends Activity {
     private static final String[] ENDPOINTS = {WritingConfig.DEFAULT_URL,
             "https://api.openai.com/v1/responses", "https://api.anthropic.com/v1/messages",
             "https://generativelanguage.googleapis.com/v1beta/models"};
+    private static final String[] EFFORTS = {"", "low", "medium", "high", "xhigh", "max"};
+    private static final String[] EFFORT_LABELS = {"Provider default", "Low", "Medium", "High", "Extra high", "Max"};
     private LinearLayout form;
     private ActionLibrary library;
     private ReviewTheme theme;
+    private Runnable goBack;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        theme = new ReviewTheme(this);
+        theme = new ReviewTheme(this, getIntent().getIntArrayExtra(ReviewTheme.PALETTE));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         try {
@@ -53,6 +56,11 @@ public final class GrammarSettings extends Activity {
     }
 
     private void screen(String title) {
+        screen(title, null);
+    }
+
+    private void screen(String title, Runnable back) {
+        goBack = back;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(theme.surface);
@@ -60,15 +68,26 @@ public final class GrammarSettings extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setFocusableInTouchMode(true);
         form.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        int margin = Math.round(18 * getResources().getDisplayMetrics().density);
+        int margin = theme.dp(18);
         form.setPadding(margin, margin, margin, margin);
         scroll.addView(form);
         setContentView(scroll);
-        TextView heading = label(title);
-        heading.setTextSize(24);
-        heading.setTextColor(theme.ink);
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        if (back != null) {
+            TextView up = theme.compact("‹", false, false, back);
+            up.setContentDescription("Navigate back");
+            toolbar.addView(up);
+        }
+        TextView heading = theme.text(title, 24, theme.ink);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        toolbar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        form.addView(toolbar);
         form.requestFocus();
+    }
+
+    @Override public void onBackPressed() {
+        if (goBack != null) goBack.run(); else super.onBackPressed();
     }
 
     private void home() {
@@ -81,7 +100,7 @@ public final class GrammarSettings extends Activity {
     }
 
     private void actions() {
-        screen("Actions");
+        screen("Actions", this::home);
         button("Add action", () -> editAction(null));
         EditText search = field("Search action names", "", TEXT, 120);
         LinearLayout rows = new LinearLayout(this);
@@ -94,11 +113,12 @@ public final class GrammarSettings extends Activity {
             ordered.sort((a, b) -> Boolean.compare(b.favorite, a.favorite));
             for (ActionLibrary.Preset action : ordered) {
                 if (action.name.toLowerCase(Locale.ROOT).contains(query)) {
-                    Button row = new Button(this);
-                    row.setAllCaps(false);
-                    row.setText((action.favorite ? "★  " : "") + action.name);
-                    row.setOnClickListener(v -> editAction(action));
-                    rows.addView(row);
+                    TextView row = theme.control((action.favorite ? "★  " : "") + action.name +
+                            (action.shortcut ? "  ·  Shortcut" : ""), false, () -> editAction(action));
+                    row.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+                    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+                    layout.topMargin = theme.dp(6);
+                    rows.addView(row, layout);
                 }
             }
         };
@@ -108,11 +128,10 @@ public final class GrammarSettings extends Activity {
             @Override public void afterTextChanged(Editable s) {}
         });
         filter.run();
-        button("Back to settings", this::home);
     }
 
     private void editAction(ActionLibrary.Preset old) {
-        screen(old == null ? "New action" : "Edit action");
+        screen(old == null ? "New action" : "Edit action", this::actions);
         EditText name = field("Name", old == null ? "" : old.name, TEXT, 80);
         EditText prompt = field("Prompt", old == null ? "" : old.prompt, MULTILINE, 4000);
         prompt.setMinLines(3);
@@ -125,6 +144,11 @@ public final class GrammarSettings extends Activity {
         }
         Spinner provider = spinner("Provider", names.toArray(new String[0]));
         if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
+        Spinner effort = spinner("Thinking level", EFFORT_LABELS);
+        if (old != null) {
+            for (int i = 0; i < EFFORTS.length; i++) if (EFFORTS[i].equals(old.effort)) effort.setSelection(i);
+        }
+        label("Use Provider default unless your model supports the selected level. Higher levels can take longer.");
         CheckBox favorite = check("Favorite (show first)", old != null && old.favorite);
         CheckBox shortcut = check("Show in FUTO actions", old != null && old.shortcut);
         label("Restart FUTO after changing this switch. Then move the shortcut to Favorites in FUTO’s Edit actions.");
@@ -140,7 +164,8 @@ public final class GrammarSettings extends Activity {
             }
             boolean restart = shortcut.isChecked() != (old != null && old.shortcut);
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
-                    value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked());
+                    value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked(),
+                    EFFORTS[effort.getSelectedItemPosition()]);
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
@@ -154,7 +179,8 @@ public final class GrammarSettings extends Activity {
         if (old != null) {
             button("Duplicate", () -> {
                 String copyName = old.name.substring(0, Math.min(old.name.length(), 73)) + " (copy)";
-                ActionLibrary.Preset duplicate = new ActionLibrary.Preset(id(), copyName, old.prompt, old.provider, false);
+                ActionLibrary.Preset duplicate = new ActionLibrary.Preset(id(), copyName, old.prompt, old.provider,
+                        false, false, old.effort);
                 library.actions.add(duplicate);
                 persist(() -> editAction(duplicate), () -> library.actions.remove(duplicate));
             });
@@ -168,7 +194,7 @@ public final class GrammarSettings extends Activity {
     }
 
     private void providers() {
-        screen("Providers");
+        screen("Providers", this::home);
         label("Set up a provider once and reuse it across actions. The first provider becomes the default.");
         button("Add provider", () -> {
             String[] presets = {"OpenAI", "OpenRouter", "Ollama", "Anthropic", "Google Gemini",
@@ -191,11 +217,10 @@ public final class GrammarSettings extends Activity {
             button(provider.name + (provider.id.equals(library.defaultProvider) ? " · Default" : ""),
                     () -> editProvider(provider, provider.name, provider.endpoint, provider.model, protocolIndex(provider.protocol)));
         }
-        button("Back to settings", this::home);
     }
 
     private void editProvider(ActionLibrary.Provider old, String preset, String address, String modelId, int type) {
-        screen(old == null ? "New provider" : "Edit provider");
+        screen(old == null ? "New provider" : "Edit provider", this::providers);
         EditText name = field("Profile name", preset, TEXT, 80);
         Spinner protocol = spinner("API format", PROTOCOL_LABELS);
         protocol.setSelection(type);
@@ -294,6 +319,11 @@ public final class GrammarSettings extends Activity {
         caption.setLabelFor(edit.getId());
         edit.setSaveEnabled(false);
         edit.setInputType(type);
+        edit.setTextColor(theme.ink);
+        edit.setHintTextColor(theme.muted);
+        edit.setBackground(theme.rounded(theme.card, 12));
+        edit.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
+        edit.setMinHeight(theme.dp(48));
         edit.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
         edit.setText(initial);
@@ -306,7 +336,22 @@ public final class GrammarSettings extends Activity {
         Spinner spinner = new Spinner(this);
         spinner.setId(View.generateViewId());
         caption.setLabelFor(spinner.getId());
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, values) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                View view = super.getView(position, convertView, parent);
+                if (view instanceof TextView) ((TextView) view).setTextColor(theme.ink);
+                return view;
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                View view = super.getDropDownView(position, convertView, parent);
+                view.setBackgroundColor(theme.surface);
+                if (view instanceof TextView) ((TextView) view).setTextColor(theme.ink);
+                return view;
+            }
+        };
+        spinner.setBackground(theme.rounded(theme.card, 12));
+        spinner.setPadding(theme.dp(12), 0, theme.dp(8), 0);
+        spinner.setMinimumHeight(theme.dp(48));
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         form.addView(spinner);
@@ -316,6 +361,8 @@ public final class GrammarSettings extends Activity {
     private CheckBox check(String text, boolean selected) {
         CheckBox view = new CheckBox(this);
         view.setText(text);
+        view.setTextColor(theme.ink);
+        view.setButtonTintList(android.content.res.ColorStateList.valueOf(theme.primary));
         view.setChecked(selected);
         form.addView(view);
         return view;

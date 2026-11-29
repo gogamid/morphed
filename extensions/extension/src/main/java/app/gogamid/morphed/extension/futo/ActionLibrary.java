@@ -14,7 +14,7 @@ final class ActionLibrary {
     String defaultProvider = "";
 
     static final class Preset {
-        final String id, name, prompt, provider;
+        final String id, name, prompt, provider, effort;
         final boolean favorite, shortcut;
 
         Preset(String id, String name, String prompt, String provider, boolean favorite) {
@@ -22,9 +22,14 @@ final class ActionLibrary {
         }
 
         Preset(String id, String name, String prompt, String provider, boolean favorite, boolean shortcut) {
+            this(id, name, prompt, provider, favorite, shortcut, "");
+        }
+
+        Preset(String id, String name, String prompt, String provider, boolean favorite, boolean shortcut, String effort) {
             this.id = id; this.name = name; this.prompt = prompt; this.provider = provider;
             this.favorite = favorite;
             this.shortcut = shortcut;
+            this.effort = effort;
         }
     }
 
@@ -85,7 +90,7 @@ final class ActionLibrary {
         for (int i = 0; i < actions.length(); i++) {
             JSONObject a = actions.getJSONObject(i);
             library.actions.add(new Preset(a.getString("id"), a.getString("name"), a.getString("prompt"),
-                    a.getString("provider"), a.getBoolean("favorite"), a.optBoolean("shortcut")));
+                    a.getString("provider"), a.getBoolean("favorite"), a.optBoolean("shortcut"), a.optString("effort")));
         }
         JSONArray providers = saved.getJSONArray("providers");
         for (int i = 0; i < providers.length(); i++) {
@@ -101,7 +106,8 @@ final class ActionLibrary {
         JSONArray a = new JSONArray();
         for (Preset p : actions) {
             a.put(new JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt)
-                    .put("provider", p.provider).put("favorite", p.favorite).put("shortcut", p.shortcut));
+                    .put("provider", p.provider).put("favorite", p.favorite).put("shortcut", p.shortcut)
+                    .put("effort", p.effort));
         }
         JSONArray p = new JSONArray();
         for (Provider provider : providers) {

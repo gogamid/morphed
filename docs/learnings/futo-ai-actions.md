@@ -24,6 +24,9 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
    Refine sends the current draft with your instruction to the same provider
    and highlights changes relative to that draft. Try again starts from the
    original input. Both can consume additional provider usage.
+6. **Settings → Actions → Edit action → Thinking level** sets reasoning effort
+   for that prompt, including retries and refinements. **Provider default**
+   sends no effort parameter. Supported values depend on the model and API.
 
 There is no fixed number of actions. The encrypted library has an 8 MiB
 storage guard; names and prompts are limited to 80 and 4,000 characters.
@@ -67,9 +70,11 @@ The OpenCode preset selects **pay-as-you-go**, not Go.
 The selection takes precedence. If there is no selection, the picker snapshots
 plain clipboard text (not clipboard items marked sensitive). No clipboard
 listener or background sending is used. Tapping a named action is the send
-step; password and private editors are excluded. Changing the editor, cursor,
-or selection invalidates the result. A different clipboard item is not picked
-up mid-session.
+step; password and private editors are excluded. Changing editor closes the
+result. If the cursor or selection moves within the same editor, the draft
+remains available to copy, but the patch will not insert or replace it.
+A different clipboard item is not picked up mid-session. Input is capped at
+32,000 UTF-16 units; model context and output limits can be lower.
 Replace edits directly without touching the clipboard. Copy marks the clip
 sensitive, but other apps or clipboard history may still retain it.
 Profiles and keys are encrypted and excluded from Android backup; outputs

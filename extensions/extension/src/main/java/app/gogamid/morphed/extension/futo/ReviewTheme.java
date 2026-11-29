@@ -16,10 +16,15 @@ import java.lang.reflect.Method;
 
 /** View-based UI using FUTO's shipped Material color roles without bundling Compose again. */
 final class ReviewTheme {
+    static final String PALETTE = "morphed_futo_palette";
     final Context context;
     final int surface, card, ink, muted, primary, onPrimary, addition, removal;
 
     ReviewTheme(Context context) {
+        this(context, null);
+    }
+
+    ReviewTheme(Context context, int[] keyboardPalette) {
         this.context = context;
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -27,7 +32,9 @@ final class ReviewTheme {
                 night ? 0xffe8e1eb : 0xff1e1b22, night ? 0xffccc4d2 : 0xff49454f,
                 night ? 0xffcfbcff : 0xff625b92, night ? 0xff33275a : Color.WHITE,
                 night ? 0xff275044 : 0xffc1eedc, night ? 0xff66352f : 0xffffd9d3};
-        if (context instanceof InputMethodService) {
+        if (keyboardPalette != null && keyboardPalette.length == 8) {
+            colors = keyboardPalette;
+        } else if (context instanceof InputMethodService) {
             try {
                 Object scheme = context.getClass().getMethod("getColorScheme").invoke(context);
                 Object base = scheme.getClass().getField("base").get(scheme);
@@ -60,6 +67,8 @@ final class ReviewTheme {
         surface = colors[0]; card = colors[1]; ink = colors[2]; muted = colors[3];
         primary = colors[4]; onPrimary = colors[5]; addition = colors[6]; removal = colors[7];
     }
+
+    int[] palette() { return new int[]{surface, card, ink, muted, primary, onPrimary, addition, removal}; }
 
     int dp(float n) { return Math.round(n * context.getResources().getDisplayMetrics().density); }
 

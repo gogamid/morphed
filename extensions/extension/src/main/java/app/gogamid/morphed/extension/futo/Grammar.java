@@ -46,6 +46,7 @@ import kotlin.jvm.functions.Function2;
 public final class Grammar {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
+    private static final int MAX_INPUT = 32_000;
     private static WeakReference<InputMethodService> keyboard = new WeakReference<>(null);
     private static long revision;
     private static int selectionStart = -1, selectionEnd = -1;
@@ -92,7 +93,10 @@ public final class Grammar {
         selectionEnd = newEnd;
         if (oldStart != newStart || oldEnd != newEnd) {
             revision++;
-            if (open != null) open.close();
+            Session session = open;
+            if (session != null && session.reviewVisible) MAIN.post(() -> {
+                if (session.reviewVisible && !session.waiting && !session.closed) session.preview();
+            });
         }
     }
 
@@ -120,6 +124,18 @@ public final class Grammar {
     private static String selected(InputConnection editor) {
         try {
             CharSequence value = editor.getSelectedText(0);
+            int start = Math.min(selectionStart, selectionEnd), end = Math.max(selectionStart, selectionEnd);
+            if (start >= 0 && end > start && (value == null || value.length() != end - start)) {
+                android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
+                request.hintMaxChars = MAX_INPUT + 1;
+                android.view.inputmethod.ExtractedText extracted = editor.getExtractedText(request, 0);
+                if (extracted == null || extracted.text == null || extracted.partialStartOffset >= 0 ||
+                        extracted.startOffset < 0 || extracted.startOffset > start ||
+                        end - extracted.startOffset > extracted.text.length() ||
+                        Math.min(extracted.selectionStart, extracted.selectionEnd) != start - extracted.startOffset ||
+                        Math.max(extracted.selectionStart, extracted.selectionEnd) != end - extracted.startOffset) return null;
+                value = extracted.text.subSequence(start - extracted.startOffset, end - extracted.startOffset);
+            }
             return value == null ? "" : value.toString();
         } catch (RuntimeException e) {
             return null;
@@ -156,16 +172,20 @@ public final class Grammar {
                 return;
             }
             String selection = selected(editor);
+            if (selection == null) {
+                notice(ime, "This editor did not provide the full selection. Copy the text, then place the cursor and try again.");
+                return;
+            }
             boolean fromClipboard = selection != null && selection.isEmpty() && selectionStart == selectionEnd;
             String text = selection == null ? "" : fromClipboard && !library.providers.isEmpty()
                     && !library.actions.isEmpty() ? copiedText(ime) : selection;
             Session session = new Session(ime, editor, text, fromClipboard);
             open = session;
             if (library.providers.isEmpty() || library.actions.isEmpty() ||
-                    text.trim().isEmpty() || text.length() > 8000) {
+                    text.trim().isEmpty() || text.length() > MAX_INPUT) {
                 String message = library.providers.isEmpty() ? "Add a provider before sending any text."
                         : library.actions.isEmpty() ? "Add an action to get started."
-                        : text.length() > 8000 ? "Use at most 8,000 characters."
+                        : text.length() > MAX_INPUT ? "Use at most 32,000 characters, or split the text into sections."
                         : "Select text or copy plain text, then open AI Actions again.";
                 session.message("AI Actions", message, false, null);
                 return;
@@ -181,6 +201,7 @@ public final class Grammar {
     private static void settings(InputMethodService ime) {
         try {
             ime.startActivity(new Intent(ime, GrammarSettings.class)
+                    .putExtra(ReviewTheme.PALETTE, new ReviewTheme(ime).palette())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
             notice(ime, "Could not open AI Actions settings.");
@@ -201,6 +222,10 @@ public final class Grammar {
         AlertDialog dialog;
         Future<?> task;
         boolean closed;
+        boolean waiting;
+        boolean reviewVisible;
+        Runnable deadline;
+        int requestId;
         ActionLibrary.Provider provider;
         ActionLibrary.Preset action;
         String lastResult;
@@ -216,9 +241,13 @@ public final class Grammar {
         }
 
         boolean valid() {
-            return !closed && revision == captured && keyboard.get() == ime &&
-                    eligible(ime) == editor && (fromClipboard ? selectionStart == selectionEnd &&
+            return sameEditor() && revision == captured &&
+                    (fromClipboard ? selectionStart == selectionEnd &&
                     "".equals(selected(editor)) : input.equals(selected(editor)));
+        }
+
+        boolean sameEditor() {
+            return !closed && keyboard.get() == ime && eligible(ime) == editor;
         }
 
         void choose(ActionLibrary library) {
@@ -263,7 +292,7 @@ public final class Grammar {
         }
 
         void submit(String baseline, String instruction, boolean retry) {
-            if (!valid()) {
+            if (lastResult == null ? !valid() : !sameEditor()) {
                 notice(ime, "The selection changed. Open AI Actions again.");
                 close();
                 return;
@@ -271,33 +300,53 @@ public final class Grammar {
             WritingConfig config = provider.config(instruction);
             Runnable again = () -> submit(baseline, instruction, retry);
             if (!message(action.name, "Waiting for " + provider.name + "…", true, null)) return;
+            waiting = true;
+            int id = ++requestId;
+            deadline = () -> {
+                if (!complete(id)) return;
+                requestId++;
+                if (task != null) task.cancel(true);
+                message(action.name, "The provider took too long. Try a shorter selection or a lower thinking level.", false, again);
+            };
+            MAIN.postDelayed(deadline, 125_000);
             task = NETWORK.submit(() -> {
                 try {
-                    String rewritten = WritingRequest.rewrite(config, baseline, retry);
+                    String rewritten = WritingRequest.rewrite(config, baseline, retry, action.effort);
                     List<TextChanges.Part> diff = TextChanges.diff(baseline, rewritten);
                     MAIN.post(() -> {
-                        if (closed) return;
+                        if (!complete(id)) return;
                         lastResult = rewritten;
                         changes = diff;
                         preview();
                     });
                 } catch (Exception e) {
                     String message = e instanceof WritingRequest.ProviderError
-                            ? e.getMessage() : "Could not rewrite text. Check the endpoint, model, and connection.";
+                            ? e.getMessage() : e instanceof java.net.SocketTimeoutException
+                            ? "The provider timed out. Try a shorter selection or a lower thinking level."
+                            : "Could not read a rewrite from the provider. Check the model and connection.";
                     MAIN.post(() -> {
-                        if (!closed) message(action.name, message, false, again);
+                        if (complete(id)) message(action.name, message, false, again);
                     });
                 }
             });
         }
 
+        boolean complete(int id) {
+            if (closed || requestId != id) return false;
+            waiting = false;
+            if (deadline != null) MAIN.removeCallbacks(deadline);
+            deadline = null;
+            return true;
+        }
+
         void preview() {
             if (closed) return;
-            if (!valid()) {
+            if (!sameEditor()) {
                 close();
                 return;
             }
             String text = lastResult;
+            boolean canWrite = valid();
             LinearLayout card = card();
             LinearLayout header = row();
             TextView title = theme.text(action.name, 16, theme.ink);
@@ -334,17 +383,18 @@ public final class Grammar {
             more.setOnClickListener(v -> {
                 PopupMenu menu = new PopupMenu(ime, more);
                 menu.getMenu().add("Refine with a prompt…").setOnMenuItemClickListener(item -> { refine(); return true; });
-                menu.getMenu().add(verb + " & copy").setOnMenuItemClickListener(item -> {
-                    output(text, true, true);
-                    return true;
-                });
+                if (canWrite) menu.getMenu().add(verb + " & copy").setOnMenuItemClickListener(item -> {
+                        output(text, true, true);
+                        return true;
+                    });
                 menu.show();
             });
             footer.addView(more);
-            footer.addView(theme.compact(verb, true, true, () -> output(text, true, false)),
+            if (canWrite) footer.addView(theme.compact(verb, true, true, () -> output(text, true, false)),
                     new LinearLayout.LayoutParams(0, -2, 1.1f));
             card.addView(footer);
-            show(card);
+            if (!canWrite) card.addView(theme.text("The selection changed. You can still copy the result.", 12, theme.muted));
+            reviewVisible = show(card);
         }
 
         LinearLayout card() {
@@ -362,7 +412,7 @@ public final class Grammar {
         }
 
         void refine() {
-            if (!valid() || lastResult == null) return;
+            if (!sameEditor() || lastResult == null) return;
             String draft = lastResult;
             LinearLayout panel = card();
             panel.addView(theme.text("Refine current draft", 18, theme.ink));
@@ -429,7 +479,11 @@ public final class Grammar {
         }
 
         void output(String text, boolean replace, boolean copy) {
-            if (!valid()) return;
+            if (!sameEditor()) return;
+            if (replace && !valid()) {
+                preview();
+                return;
+            }
             boolean copied = copy && copy(text);
             boolean replaced = replace && replace(text);
             if (copy && !copied) notice(ime, "Could not copy the result.");
@@ -541,6 +595,7 @@ public final class Grammar {
         }
 
         boolean show(View content, boolean typing) {
+            reviewVisible = false;
             AlertDialog previous = dialog;
             Window imeWindow = ime.getWindow().getWindow();
             IBinder token = imeWindow == null ? null : imeWindow.getDecorView().getWindowToken();
@@ -589,6 +644,7 @@ public final class Grammar {
             endPrompt();
             if (dialog != null) dialog.dismiss();
             if (task != null) task.cancel(true);
+            if (deadline != null) MAIN.removeCallbacks(deadline);
         }
     }
 }

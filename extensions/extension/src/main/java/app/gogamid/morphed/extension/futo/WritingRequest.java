@@ -15,7 +15,7 @@ import java.util.UUID;
 final class WritingRequest {
     private WritingRequest() {}
 
-    static String rewrite(WritingConfig config, String input, boolean retry) throws Exception {
+    static String rewrite(WritingConfig config, String input, boolean retry, String effort) throws Exception {
         if (!config.valid()) throw new IOException();
         String endpoint = config.endpoint;
         if ("gemini".equals(config.protocol)) {
@@ -25,7 +25,7 @@ final class WritingRequest {
         HttpURLConnection connection = (HttpURLConnection) new java.net.URL(endpoint).openConnection(Proxy.NO_PROXY);
         try {
             connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(25_000);
+            connection.setReadTimeout(110_000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
@@ -47,7 +47,7 @@ final class WritingRequest {
                     connection.setRequestProperty("x-api-key", config.key);
                     connection.setRequestProperty("anthropic-version", "2023-06-01");
                     payload = new JSONObject().put("model", config.model).put("system", instructions)
-                            .put("max_tokens", 4096).put("messages", new JSONArray().put(message("user", input)));
+                            .put("max_tokens", 16_384).put("messages", new JSONArray().put(message("user", input)));
                     break;
                 case "gemini":
                     connection.setRequestProperty("x-goog-api-key", config.key);
@@ -64,6 +64,7 @@ final class WritingRequest {
                     payload = new JSONObject().put("model", config.model).put("stream", false)
                             .put("messages", new JSONArray().put(message("system", instructions)).put(message("user", input)));
             }
+            applyEffort(payload, config, effort);
             byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(bytes.length);
@@ -73,16 +74,21 @@ final class WritingRequest {
             int status = connection.getResponseCode();
             if (status == 401 || status == 403) throw new ProviderError("The provider rejected access. Check your API key.");
             if (status == 429) throw new ProviderError("The provider is rate-limiting requests. Try again later.");
-            if (status < 200 || status >= 300) throw new IOException();
+            if (status == 400 || status == 422) throw new ProviderError(effort.isEmpty()
+                    ? "The provider rejected the request. Check the model and try a shorter selection."
+                    : "The provider rejected the request. Try Provider default under Thinking level.");
+            if (status == 413) throw new ProviderError("This text is too long for the provider. Try a shorter section.");
+            if (status < 200 || status >= 300) throw new ProviderError("The provider returned HTTP " + status + ".");
             try (InputStream stream = connection.getInputStream()) {
                 ByteArrayOutputStream body = new ByteArrayOutputStream();
                 byte[] buffer = new byte[4096];
                 for (int read; (read = stream.read(buffer)) != -1;) {
-                    if (Thread.currentThread().isInterrupted() || body.size() + read > 262_144) throw new IOException();
+                    if (Thread.currentThread().isInterrupted() || body.size() + read > 1_048_576) throw new IOException();
                     body.write(buffer, 0, read);
                 }
                 String result = parse(new JSONObject(body.toString("UTF-8")), config.protocol);
-                if (result.trim().isEmpty() || result.length() > 16_000) throw new IOException();
+                if (result.trim().isEmpty()) throw new ProviderError("The provider returned no rewritten text.");
+                if (result.length() > 64_000) throw new ProviderError("The result is too long to display safely.");
                 return result;
             }
         } finally {
@@ -90,16 +96,50 @@ final class WritingRequest {
         }
     }
 
+    private static void applyEffort(JSONObject payload, WritingConfig config, String effort) throws Exception {
+        if (effort.isEmpty()) return;
+        switch (config.protocol) {
+            case "responses":
+                if ("max".equals(effort)) throw new ProviderError("Responses uses Extra high rather than Max. Pick a level your model supports.");
+                payload.put("reasoning", new JSONObject().put("effort", effort));
+                break;
+            case "anthropic":
+                payload.put("thinking", new JSONObject().put("type", "adaptive"));
+                payload.put("output_config", new JSONObject().put("effort", effort));
+                break;
+            case "gemini":
+                if ("max".equals(effort) || "xhigh".equals(effort)) {
+                    throw new ProviderError("Gemini supports up to High here. Choose another thinking level.");
+                }
+                payload.put("generationConfig", new JSONObject().put("thinkingConfig", new JSONObject()
+                        .put("thinkingLevel", effort.toUpperCase(java.util.Locale.ROOT))));
+                break;
+            default:
+                if ("openrouter.ai".equalsIgnoreCase(config.url().getHost())) {
+                    payload.put("reasoning", new JSONObject().put("effort", effort));
+                } else {
+                    payload.put("reasoning_effort", effort);
+                }
+        }
+    }
+
+    private static ProviderError truncated() {
+        return new ProviderError("The provider cut the rewrite short. Try a shorter section or a lower thinking level.");
+    }
+
     static String parse(JSONObject response, String protocol) throws Exception {
         switch (protocol) {
             case "anthropic":
+                if ("max_tokens".equals(response.optString("stop_reason"))) throw truncated();
                 if (!"end_turn".equals(response.optString("stop_reason"))) throw new IOException();
                 return texts(response.getJSONArray("content"), "text");
             case "gemini":
                 JSONObject candidate = response.getJSONArray("candidates").getJSONObject(0);
+                if ("MAX_TOKENS".equals(candidate.optString("finishReason"))) throw truncated();
                 if (!"STOP".equals(candidate.optString("finishReason"))) throw new IOException();
                 return texts(candidate.getJSONObject("content").getJSONArray("parts"), "");
             case "responses":
+                if ("incomplete".equals(response.optString("status"))) throw truncated();
                 if (!"completed".equals(response.optString("status"))) throw new IOException();
                 StringBuilder output = new StringBuilder();
                 JSONArray items = response.getJSONArray("output");
@@ -112,6 +152,7 @@ final class WritingRequest {
                 return output.toString();
             default:
                 JSONObject choice = response.getJSONArray("choices").getJSONObject(0);
+                if ("length".equals(choice.optString("finish_reason"))) throw truncated();
                 JSONObject message = choice.getJSONObject("message");
                 if ((!choice.isNull("finish_reason") && !"stop".equals(choice.optString("finish_reason"))) ||
                         (!message.isNull("refusal") && !message.optString("refusal").trim().isEmpty()) ||
