@@ -6,6 +6,14 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.FormFactor
 
 object Constants {
+    val COMPATIBILITY_FUTO_KEYBOARD = Compatibility(
+        name = "FUTO Keyboard",
+        packageName = "org.futo.inputmethod.latin",
+        apkFileType = ApkFileType.APK,
+        signatures = setOf("743fad5864abc426500b2dc2c47c8ad324cbcd16033f8016994841356374f995"),
+        targets = listOf(AppTarget(version = "0.1.30", versionCode = 11751, minSdk = 26)),
+    )
+
     val COMPATIBILITY_ROSSMANN = Compatibility(
         name = "Rossmann",
         packageName = "de.rossmann.app.android",
