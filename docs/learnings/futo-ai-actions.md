@@ -30,6 +30,22 @@ storage guard; names and prompts are limited to 80 and 4,000 characters.
 An existing Grammar profile and prompt are read if updating in place from
 the older candidate using the same APK signing key.
 
+## One-tap FUTO shortcuts
+
+Turn on **Show in FUTO actions** when editing any saved prompt. Then close
+settings, force stop the patched FUTO Keyboard from Android App info, and open
+FUTO again. In FUTO's own **Edit actions** screen, put the named prompt in
+**Favorites**, the pinned slot, or the action key. Tapping it directly runs
+the preset against the current selection or clipboard and opens the usual
+result card, without opening the AI Actions picker. It uses the preset's
+assigned provider or the configured default provider.
+
+FUTO snapshots its registry at startup. Restart after adding or removing
+shortcuts; editing a prompt or its provider does not require a restart.
+Shortcuts keep a stable string ID when renamed. Up to 64 saved prompts can
+be exposed in FUTO at once; the management library can hold more.
+Until restart, a removed shortcut does not send a request if tapped.
+
 ## Provider support
 
 | API format | Examples |

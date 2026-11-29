@@ -58,14 +58,17 @@ public final class Grammar {
     public static Map<String, Object> appendAction(Map<String, Object> original, Object action) {
         Map<String, Object> actions = new LinkedHashMap<>(original);
         actions.put("morphed_grammar", action);
+        PromptShortcuts.append(actions, action);
         return actions;
     }
 
     public static final class Press implements Function2<Object, Object, Unit> {
-        public Press() {}
+        private final String preset;
+        public Press() { this(null); }
+        Press(String preset) { this.preset = preset; }
 
         @Override public Unit invoke(Object manager, Object state) {
-            run();
+            run(preset);
             return Unit.INSTANCE;
         }
     }
@@ -137,7 +140,7 @@ public final class Grammar {
         }
     }
 
-    private static void run() {
+    private static void run(String shortcutId) {
         InputMethodService ime = keyboard.get();
         if (ime == null || open != null) return;
         InputConnection editor = eligible(ime);
@@ -147,6 +150,11 @@ public final class Grammar {
         }
         try {
             ActionLibrary library = ActionLibrary.load(ime);
+            ActionLibrary.Preset shortcut = shortcutId == null ? null : library.shortcut(shortcutId);
+            if (shortcutId != null && shortcut == null) {
+                notice(ime, "This shortcut was removed. Restart FUTO to update the action list.");
+                return;
+            }
             String selection = selected(editor);
             boolean fromClipboard = selection != null && selection.isEmpty() && selectionStart == selectionEnd;
             String text = selection == null ? "" : fromClipboard && !library.providers.isEmpty()
@@ -162,7 +170,8 @@ public final class Grammar {
                 session.message("AI Actions", message, false, null);
                 return;
             }
-            session.choose(library);
+            if (shortcut == null) session.choose(library);
+            else session.start(shortcut, library.resolve(shortcut));
         } catch (Exception e) {
             if (open != null) open.close();
             notice(ime, "Could not open AI Actions settings.");
@@ -229,13 +238,7 @@ public final class Grammar {
                         (target.endpoint.regionMatches(true, 0, "http:", 0, 5) ? " (unencrypted)" : "");
                 panel.add(panel.body, theme.control((entry.favorite ? "★  " : "") + entry.name +
                         "\n" + destination, false, () -> {
-                    if (target == null) {
-                        message(entry.name, "Choose a provider for this action in Settings.", false, null);
-                    } else {
-                        provider = target;
-                        action = entry;
-                        send(false);
-                    }
+                    start(entry, target);
                 }));
             }
             panel.button("Settings", false, () -> settings(ime));
@@ -244,6 +247,16 @@ public final class Grammar {
         }
 
         String source() { return fromClipboard ? "Clipboard" : "Selected text"; }
+
+        void start(ActionLibrary.Preset preset, ActionLibrary.Provider target) {
+            if (target == null) {
+                message(preset.name, "Choose a provider for this action in Settings.", false, null);
+                return;
+            }
+            provider = target;
+            action = preset;
+            send(false);
+        }
 
         void send(boolean retry) {
             submit(input, action.prompt, retry);

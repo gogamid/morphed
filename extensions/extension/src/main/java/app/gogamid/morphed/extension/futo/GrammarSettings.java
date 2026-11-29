@@ -126,16 +126,27 @@ public final class GrammarSettings extends Activity {
         Spinner provider = spinner("Provider", names.toArray(new String[0]));
         if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
         CheckBox favorite = check("Favorite (show first)", old != null && old.favorite);
+        CheckBox shortcut = check("Show in FUTO actions", old != null && old.shortcut);
+        label("Restart FUTO after changing this switch. Then move the shortcut to Favorites in FUTO’s Edit actions.");
         Runnable save = () -> {
             if (value(name).isEmpty() || value(prompt).isEmpty()) {
                 toast("Enter a name and a prompt.");
                 return;
             }
+            if (shortcut.isChecked() && (old == null || !old.shortcut) &&
+                    library.actions.stream().filter(a -> a.shortcut).count() >= PromptShortcuts.LIMIT) {
+                toast("Too many keyboard shortcuts. Turn off one before adding another.");
+                return;
+            }
+            boolean restart = shortcut.isChecked() != (old != null && old.shortcut);
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
-                    value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked());
+                    value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked());
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
-            persist(this::actions, () -> {
+            persist(() -> {
+                actions();
+                if (restart) toast("Restart FUTO to update its action list.");
+            }, () -> {
                 if (index < 0) library.actions.remove(next); else library.actions.set(index, old);
             });
         };
@@ -255,6 +266,7 @@ public final class GrammarSettings extends Activity {
     private void persist(Runnable done, Runnable undo) {
         try {
             library.save(this);
+            PromptShortcuts.refresh(library);
             done.run();
         } catch (Exception e) {
             undo.run();

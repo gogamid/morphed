@@ -2,6 +2,7 @@ package app.gogamid.morphed.patches.futo
 
 import app.gogamid.morphed.patches.shared.Constants.COMPATIBILITY_FUTO_KEYBOARD
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.document
@@ -9,6 +10,7 @@ import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import org.w3c.dom.Element
 
@@ -22,6 +24,9 @@ private const val FUNCTION = "Lkotlin/jvm/functions/Function2;"
 private const val SPELLCHECK_ICON = 0x7f08012b
 private const val GRAMMAR_NAME = 0x7f1209cd
 private const val GRAMMAR_RESOURCE = "morphed_grammar_title"
+private const val SHORTCUTS = "Lapp/gogamid/morphed/extension/futo/PromptShortcuts;"
+private val actionNames = listOf(GRAMMAR_RESOURCE to "AI Actions") +
+    (1..64).map { "morphed_prompt_title_$it" to "AI prompt $it" }
 
 private val grammarResources = resourcePatch {
     execute {
@@ -46,22 +51,26 @@ private val grammarResources = resourcePatch {
         }
         document("res/values/public.xml").use { xml ->
             val entries = xml.getElementsByTagName("public")
-            val id = "0x${GRAMMAR_NAME.toString(16)}"
-            check((0 until entries.length).none {
-                val entry = entries.item(it) as Element
-                entry.getAttribute("id") == id || entry.getAttribute("name") == GRAMMAR_RESOURCE
-            }) { "FUTO Grammar resource ID already in use" }
-            xml.documentElement.appendChild(xml.createElement("public").apply {
-                setAttribute("type", "string")
-                setAttribute("name", GRAMMAR_RESOURCE)
-                setAttribute("id", id)
-            })
+            actionNames.forEachIndexed { index, (name, _) ->
+                val id = "0x${(GRAMMAR_NAME + index).toString(16)}"
+                check((0 until entries.length).none {
+                    val entry = entries.item(it) as Element
+                    entry.getAttribute("id") == id || entry.getAttribute("name") == name
+                }) { "FUTO action resource ID already in use: $id" }
+                xml.documentElement.appendChild(xml.createElement("public").apply {
+                    setAttribute("type", "string")
+                    setAttribute("name", name)
+                    setAttribute("id", id)
+                })
+            }
         }
         document("res/values/strings.xml").use { xml ->
-            xml.documentElement.appendChild(xml.createElement("string").apply {
-                setAttribute("name", GRAMMAR_RESOURCE)
-                textContent = "AI Actions"
-            })
+            actionNames.forEach { (name, title) ->
+                xml.documentElement.appendChild(xml.createElement("string").apply {
+                    setAttribute("name", name)
+                    textContent = title
+                })
+            }
         }
     }
 }
@@ -69,7 +78,7 @@ private val grammarResources = resourcePatch {
 @Suppress("unused")
 val grammarWritingActionPatch = bytecodePatch(
     name = "AI writing actions",
-    description = "Add an editable prompt library and provider profiles. Preview selected-text rewrites, then replace, copy, or both.",
+    description = "Add editable AI prompts, provider profiles, and individual one-tap shortcuts in FUTO's action editor.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_FUTO_KEYBOARD)
@@ -111,6 +120,39 @@ val grammarWritingActionPatch = bytecodePatch(
             invoke-static {v0, v1}, $EXT->appendAction(Ljava/util/Map;Ljava/lang/Object;)Ljava/util/Map;
             move-result-object v0
         """.trimIndent())
+
+        val attach = mutableClassDefBy("Lorg/futo/inputmethod/latin/CrashLoggingApplication;")
+            .methods.single { it.name == "attachBaseContext" }
+        attach.addInstructions(0, "invoke-static/range {p1 .. p1}, $SHORTCUTS->attach(Landroid/content/Context;)V")
+
+        // Preserve stock resource lookups. Only the IDs reserved for active prompts use custom titles.
+        val resource = "Landroid/content/res/Resources;"
+        val context = "Landroid/content/Context;"
+        var labelCalls = 0
+        listOf(
+            "Lorg/acra/util/Installation;",
+            "Lorg/futo/inputmethod/engine/IMEHelper;",
+            "Lorg/futo/inputmethod/accessibility/KeyboardAccessibilityDelegate;",
+            "${UI}UixManager;",
+        ).forEach { type ->
+            mutableClassDefBy(type).methods.forEach { method ->
+                method.implementation?.instructions?.forEachIndexed { i, instruction ->
+                    if (instruction.opcode != Opcode.INVOKE_VIRTUAL) return@forEachIndexed
+                    val ref = (instruction as ReferenceInstruction).reference.toString()
+                    val owner = when (ref) {
+                        "$resource->getString(I)Ljava/lang/String;" -> resource
+                        "$context->getString(I)Ljava/lang/String;" -> context
+                        else -> return@forEachIndexed
+                    }
+                    val call = instruction as FiveRegisterInstruction
+                    check(call.registerCount == 2)
+                    method.replaceInstruction(i, "invoke-static {v${call.registerC}, v${call.registerD}}, " +
+                        "$SHORTCUTS->label(${owner}I)Ljava/lang/String;")
+                    labelCalls++
+                }
+            }
+        }
+        check(labelCalls >= 4) { "FUTO action label lookups changed" }
 
         val methods = mutableClassDefBy(IME).methods
         fun hook(name: String, params: String, code: String) {
