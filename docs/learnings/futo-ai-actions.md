@@ -17,11 +17,13 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
 4. Select text in another app, or copy text and leave the cursor where you
    want the result. Open **AI Actions**. Check the source and provider shown
    in the picker; tapping a prompt sends the request immediately.
-5. The result offers **Replace** (or **Insert** for clipboard input), **Copy**,
-   and **Replace & Copy** (or **Insert & Copy**). **Show changes** identifies
-   additions with underlining and removals with strikethrough. **Try again**
-   resends the original input and asks for another phrasing. A retry may
-   return the same result and can consume additional provider usage.
+5. The compact result card shows only the new draft and highlights changed
+   words inline. The preview scrolls independently of **Try again**, **Copy**,
+   and **Replace** (or **Insert** for clipboard input). Copy and Replace use
+   plain text. **⋯** contains **Replace & copy** and **Refine with a prompt…**.
+   Refine sends the current draft with your instruction to the same provider
+   and highlights changes relative to that draft. Try again starts from the
+   original input. Both can consume additional provider usage.
 
 There is no fixed number of actions. The encrypted library has an 8 MiB
 storage guard; names and prompts are limited to 80 and 4,000 characters.

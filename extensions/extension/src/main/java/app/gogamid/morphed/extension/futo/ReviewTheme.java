@@ -79,15 +79,25 @@ final class ReviewTheme {
     }
 
     TextView control(String label, boolean prominent, Runnable click) {
+        return button(label, prominent, false, false, click);
+    }
+
+    TextView compact(String label, boolean prominent, boolean flexible, Runnable click) {
+        return button(label, prominent, true, flexible, click);
+    }
+
+    private TextView button(String label, boolean prominent, boolean compact, boolean flexible, Runnable click) {
         TextView view = text(label, 14, prominent ? onPrimary : ink);
         view.setGravity(Gravity.CENTER);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        view.setPadding(dp(16), dp(8), dp(16), dp(8));
+        int horizontal = dp(compact ? (flexible ? 2 : 5) : 16);
+        view.setPadding(horizontal, dp(6), horizontal, dp(6));
         view.setMinHeight(dp(48));
+        if (compact && !flexible) view.setMinWidth(dp(48));
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000),
-                rounded(prominent ? primary : card, 24), rounded(Color.WHITE, 24)));
+                rounded(prominent ? primary : compact ? Color.TRANSPARENT : card, 24), rounded(Color.WHITE, 24)));
         view.setFocusable(true);
-        view.setOnClickListener(ignored -> click.run());
+        if (click != null) view.setOnClickListener(ignored -> click.run());
         view.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(android.view.View host,
                     android.view.accessibility.AccessibilityNodeInfo info) {

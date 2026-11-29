@@ -14,10 +14,10 @@ import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.style.BackgroundColorSpan;
-import android.text.style.StrikethroughSpan;
 import android.text.style.UnderlineSpan;
 import android.graphics.drawable.ColorDrawable;
 import android.view.View;
+import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -27,6 +27,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.widget.PopupMenu;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -48,6 +50,7 @@ public final class Grammar {
     private static long revision;
     private static int selectionStart = -1, selectionEnd = -1;
     private static boolean overridden;
+    private static boolean changingPromptConnection;
     private static Session open;
 
     private Grammar() {}
@@ -92,6 +95,7 @@ public final class Grammar {
 
     public static void overrideChanged(InputConnection override) {
         overridden = override != null;
+        if (changingPromptConnection) return;
         revision++;
         if (open != null) open.close();
     }
@@ -155,7 +159,7 @@ public final class Grammar {
                         : library.actions.isEmpty() ? "Add an action to get started."
                         : text.length() > 8000 ? "Use at most 8,000 characters."
                         : "Select text or copy plain text, then open AI Actions again.";
-                session.message("AI Actions", message, false, false);
+                session.message("AI Actions", message, false, null);
                 return;
             }
             session.choose(library);
@@ -192,6 +196,7 @@ public final class Grammar {
         ActionLibrary.Preset action;
         String lastResult;
         List<TextChanges.Part> changes;
+        InputConnection promptConnection;
 
         Session(InputMethodService ime, InputConnection editor, String input, boolean fromClipboard) {
             this.ime = ime;
@@ -225,7 +230,7 @@ public final class Grammar {
                 panel.add(panel.body, theme.control((entry.favorite ? "★  " : "") + entry.name +
                         "\n" + destination, false, () -> {
                     if (target == null) {
-                        message(entry.name, "Choose a provider for this action in Settings.", false, false);
+                        message(entry.name, "Choose a provider for this action in Settings.", false, null);
                     } else {
                         provider = target;
                         action = entry;
@@ -241,55 +246,173 @@ public final class Grammar {
         String source() { return fromClipboard ? "Clipboard" : "Selected text"; }
 
         void send(boolean retry) {
+            submit(input, action.prompt, retry);
+        }
+
+        void submit(String baseline, String instruction, boolean retry) {
             if (!valid()) {
                 notice(ime, "The selection changed. Open AI Actions again.");
                 close();
                 return;
             }
-            WritingConfig config = provider.config(action.prompt);
-            if (!message(action.name, "Waiting for " + provider.name + "…", true, false)) return;
+            WritingConfig config = provider.config(instruction);
+            Runnable again = () -> submit(baseline, instruction, retry);
+            if (!message(action.name, "Waiting for " + provider.name + "…", true, null)) return;
             task = NETWORK.submit(() -> {
                 try {
-                    String rewritten = WritingRequest.rewrite(config, input, retry);
-                    List<TextChanges.Part> diff = TextChanges.diff(input, rewritten);
+                    String rewritten = WritingRequest.rewrite(config, baseline, retry);
+                    List<TextChanges.Part> diff = TextChanges.diff(baseline, rewritten);
                     MAIN.post(() -> {
                         if (closed) return;
                         lastResult = rewritten;
                         changes = diff;
-                        preview(false);
+                        preview();
                     });
                 } catch (Exception e) {
                     String message = e instanceof WritingRequest.ProviderError
                             ? e.getMessage() : "Could not rewrite text. Check the endpoint, model, and connection.";
                     MAIN.post(() -> {
-                        if (!closed) message(action.name, message, false, true);
+                        if (!closed) message(action.name, message, false, again);
                     });
                 }
             });
         }
 
-        void preview(boolean compare) {
+        void preview() {
             if (closed) return;
             if (!valid()) {
                 close();
                 return;
             }
             String text = lastResult;
-            Panel panel = new Panel(action.name, source() + " · " + provider.name);
-            if (compare) {
-                panel.add(panel.body, theme.text(input.equals(text) ? "No changes" :
-                        "Underlined: added · Struck through: removed", 13, theme.muted));
+            LinearLayout card = card();
+            LinearLayout header = row();
+            TextView title = theme.text(action.name, 16, theme.ink);
+            title.setMaxLines(1);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView close = theme.compact("×", false, false, this::close);
+            close.setContentDescription("Close result");
+            header.addView(close);
+            card.addView(header);
+            ScrollView scroll = new ScrollView(ime) {
+                @Override protected void onMeasure(int width, int height) {
+                    int cap = Math.min(theme.dp(238),
+                            Math.round(ime.getResources().getDisplayMetrics().heightPixels * .36f));
+                    if (MeasureSpec.getMode(height) != MeasureSpec.UNSPECIFIED) cap = Math.min(cap, MeasureSpec.getSize(height));
+                    super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+                }
+            };
+            TextView result = theme.text(diffText(), 16, theme.ink);
+            result.setLineSpacing(theme.dp(3), 1f);
+            result.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(10));
+            scroll.addView(result);
+            card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+            View divider = new View(ime);
+            divider.setBackgroundColor(theme.card);
+            card.addView(divider, new LinearLayout.LayoutParams(-1, theme.dp(1)));
+            LinearLayout footer = row();
+            String verb = fromClipboard ? "Insert" : "Replace";
+            footer.addView(theme.compact("Try again", false, true, () -> send(true)), new LinearLayout.LayoutParams(0, -2, 1));
+            footer.addView(theme.compact("Copy", false, false, () -> output(text, false, true)));
+            TextView more = theme.compact("⋯", false, false, null);
+            more.setContentDescription("More result actions");
+            more.setOnClickListener(v -> {
+                PopupMenu menu = new PopupMenu(ime, more);
+                menu.getMenu().add("Refine with a prompt…").setOnMenuItemClickListener(item -> { refine(); return true; });
+                menu.getMenu().add(verb + " & copy").setOnMenuItemClickListener(item -> {
+                    output(text, true, true);
+                    return true;
+                });
+                menu.show();
+            });
+            footer.addView(more);
+            footer.addView(theme.compact(verb, true, true, () -> output(text, true, false)),
+                    new LinearLayout.LayoutParams(0, -2, 1.1f));
+            card.addView(footer);
+            show(card);
+        }
+
+        LinearLayout card() {
+            LinearLayout card = new LinearLayout(ime);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(theme.dp(14), theme.dp(4), theme.dp(14), theme.dp(6));
+            card.setBackground(theme.rounded(theme.surface, 24));
+            return card;
+        }
+
+        LinearLayout row() {
+            LinearLayout row = new LinearLayout(ime);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            return row;
+        }
+
+        void refine() {
+            if (!valid() || lastResult == null) return;
+            String draft = lastResult;
+            LinearLayout panel = card();
+            panel.addView(theme.text("Refine current draft", 18, theme.ink));
+            EditText prompt = new EditText(ime);
+            prompt.setHint("What should change?");
+            prompt.setTextColor(theme.ink);
+            prompt.setHintTextColor(theme.muted);
+            prompt.setTextSize(16);
+            prompt.setMinLines(2);
+            prompt.setMaxLines(3);
+            prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            prompt.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            prompt.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            prompt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
+            prompt.setSaveEnabled(false);
+            panel.addView(prompt, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout buttons = row();
+            buttons.setGravity(Gravity.END);
+            buttons.addView(theme.compact("Cancel", false, false, () -> {
+                if (endPrompt()) preview(); else close();
+            }));
+            buttons.addView(theme.compact("Refine", true, false, () -> {
+                String instruction = prompt.getText().toString().trim();
+                if (instruction.isEmpty()) {
+                    notice(ime, "Enter a refinement instruction.");
+                    return;
+                }
+                if (endPrompt()) submit(draft, instruction, false); else close();
+            }));
+            panel.addView(buttons);
+            if (!show(panel, true)) return;
+            prompt.requestFocus();
+            EditorInfo info = new EditorInfo();
+            InputConnection connection = prompt.onCreateInputConnection(info);
+            if (connection == null || !setPromptConnection(connection, info)) {
+                notice(ime, "Could not open prompt input.");
+                if (endPrompt()) preview(); else close();
             }
-            TextView result = theme.text(compare ? diffText() : text, 16, theme.ink);
-            result.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
-            result.setBackground(theme.rounded(theme.card, 16));
-            panel.add(panel.body, result);
-            panel.button(compare ? "Show result" : "Show changes", false, () -> preview(!compare));
-            panel.button("Try again", false, () -> send(true));
-            panel.button(fromClipboard ? "Insert" : "Replace", true, () -> output(text, true, false));
-            panel.button("Copy", false, () -> output(text, false, true));
-            panel.button(fromClipboard ? "Insert & copy" : "Replace & copy", false, () -> output(text, true, true));
-            show(panel.root);
+        }
+
+        boolean setPromptConnection(InputConnection connection, EditorInfo info) {
+            changingPromptConnection = true;
+            try {
+                if (connection != null) promptConnection = connection;
+                ime.getClass().getMethod("overrideInputConnection", InputConnection.class, EditorInfo.class)
+                        .invoke(ime, connection, info);
+                if (connection == null) promptConnection = null;
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                return false;
+            } finally {
+                changingPromptConnection = false;
+            }
+        }
+
+        boolean endPrompt() {
+            if (promptConnection == null) return true;
+            if (ime.getCurrentInputConnection() != promptConnection) {
+                promptConnection = null;
+                return !overridden;
+            }
+            return setPromptConnection(null, null);
         }
 
         void output(String text, boolean replace, boolean copy) {
@@ -300,7 +423,7 @@ public final class Grammar {
             if (replace && !replaced) notice(ime, fromClipboard ? "Could not insert at the cursor." :
                     "Could not replace the selection.");
             if (copy && !replace && copied) notice(ime, "Copied.");
-            if (copied || replaced) close();
+            if (replaced || (replace && copied)) close();
         }
 
         boolean replace(String text) {
@@ -329,28 +452,29 @@ public final class Grammar {
         CharSequence diffText() {
             SpannableStringBuilder text = new SpannableStringBuilder();
             for (TextChanges.Part part : changes) {
+                if (part.kind == TextChanges.REMOVED) continue;
                 int start = text.length();
                 text.append(part.text);
                 if (part.kind == TextChanges.SAME) continue;
-                boolean added = part.kind == TextChanges.ADDED;
-                text.setSpan(new BackgroundColorSpan(added ? theme.addition : theme.removal), start,
+                if (part.text.trim().isEmpty()) continue;
+                text.setSpan(new BackgroundColorSpan(theme.addition), start,
                         text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                text.setSpan(added ? new UnderlineSpan() : new StrikethroughSpan(), start,
+                text.setSpan(new UnderlineSpan(), start,
                         text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             return text;
         }
 
-        boolean message(String title, String text, boolean waiting, boolean retry) {
+        boolean message(String title, String text, boolean waiting, Runnable retry) {
             Panel panel = new Panel(title, source());
             panel.add(panel.body, theme.text(text, 16, theme.ink));
             if (waiting) {
                 ProgressBar bar = new ProgressBar(ime);
                 bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(theme.primary));
                 panel.body.addView(bar, new LinearLayout.LayoutParams(theme.dp(32), theme.dp(32)));
-            } else if (retry) {
-                panel.button("Try again", true, () -> send(true));
-                if (lastResult != null) panel.button("Previous result", false, () -> preview(false));
+            } else if (retry != null) {
+                panel.button("Try again", true, retry);
+                if (lastResult != null) panel.button("Previous result", false, this::preview);
             } else {
                 panel.button("Settings", true, () -> settings(ime));
             }
@@ -400,6 +524,10 @@ public final class Grammar {
         }
 
         boolean show(View content) {
+            return show(content, false);
+        }
+
+        boolean show(View content, boolean typing) {
             AlertDialog previous = dialog;
             Window imeWindow = ime.getWindow().getWindow();
             IBinder token = imeWindow == null ? null : imeWindow.getDecorView().getWindowToken();
@@ -420,6 +548,12 @@ public final class Grammar {
             window.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            if (typing) {
+                window.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            }
             next.setOnDismissListener(ignored -> {
                 if (dialog == next) close();
             });
@@ -439,6 +573,7 @@ public final class Grammar {
             if (closed) return;
             closed = true;
             if (open == this) open = null;
+            endPrompt();
             if (dialog != null) dialog.dismiss();
             if (task != null) task.cancel(true);
         }
