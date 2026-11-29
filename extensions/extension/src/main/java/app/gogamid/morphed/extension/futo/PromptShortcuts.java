@@ -41,7 +41,7 @@ public final class PromptShortcuts {
                 String key = "morphed_prompt_" + preset.id;
                 if (shortcuts.containsKey(key)) continue;
                 int label = FIRST_LABEL + labels.size();
-                Object action = constructor.newInstance(0x7f08012b, label, null,
+                Object action = constructor.newInstance(ActionIcons.drawable(preset.icon), label, null,
                         new Grammar.Press(preset.id), null, null, null, 0x6cc);
                 shortcuts.put(key, action);
                 labels.put(label, preset);

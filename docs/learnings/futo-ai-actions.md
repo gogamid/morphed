@@ -45,9 +45,21 @@ assigned provider or the configured default provider.
 
 FUTO snapshots its registry at startup. Restart after adding or removing
 shortcuts; editing a prompt or its provider does not require a restart.
-Shortcuts keep a stable string ID when renamed. Up to 64 saved prompts can
+Choose a **Keyboard icon** for each prompt on its edit screen. Restart FUTO
+after changing the icon of an enabled shortcut. Shortcuts keep a stable string ID when renamed. Up to 64 saved prompts can
 be exposed in FUTO at once; the management library can hold more.
 Until restart, a removed shortcut does not send a request if tapped.
+
+**Ask AI** is a separate built-in action in FUTO's Edit actions. It opens an
+instruction box instead of running a saved prompt. It reads the current selection
+or clipboard and uses the default provider. No request is sent before tapping
+**Run**. The same compact result card, retry, and refinement options apply.
+
+Some rich-text editors do not expose the full selection to the Android IME.
+The patch checks the selected text, then tries Android's surrounding and
+extracted text APIs without sending surrounding content. If the editor still
+does not expose the selection, copy the text and collapse the selection first.
+An editor explicitly marked private remains blocked.
 
 ## Provider support
 

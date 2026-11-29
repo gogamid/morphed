@@ -56,9 +56,10 @@ public final class Grammar {
 
     private Grammar() {}
 
-    public static Map<String, Object> appendAction(Map<String, Object> original, Object action) {
+    public static Map<String, Object> appendAction(Map<String, Object> original, Object action, Object ask) {
         Map<String, Object> actions = new LinkedHashMap<>(original);
         actions.put("morphed_grammar", action);
+        actions.put("morphed_ask_ai", ask);
         PromptShortcuts.append(actions, action);
         return actions;
     }
@@ -69,7 +70,16 @@ public final class Grammar {
         Press(String preset) { this.preset = preset; }
 
         @Override public Unit invoke(Object manager, Object state) {
-            run(preset);
+            run(preset, false);
+            return Unit.INSTANCE;
+        }
+    }
+
+    public static final class Ask implements Function2<Object, Object, Unit> {
+        public Ask() {}
+
+        @Override public Unit invoke(Object manager, Object state) {
+            run(null, true);
             return Unit.INSTANCE;
         }
     }
@@ -126,6 +136,19 @@ public final class Grammar {
             CharSequence value = editor.getSelectedText(0);
             int start = Math.min(selectionStart, selectionEnd), end = Math.max(selectionStart, selectionEnd);
             if (start >= 0 && end > start && (value == null || value.length() != end - start)) {
+                if (end - start > MAX_INPUT) return null;
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    android.view.inputmethod.SurroundingText surrounding = editor.getSurroundingText(0, 0, 0);
+                    if (surrounding != null && surrounding.getOffset() >= 0) {
+                        int from = Math.min(surrounding.getSelectionStart(), surrounding.getSelectionEnd());
+                        int to = Math.max(surrounding.getSelectionStart(), surrounding.getSelectionEnd());
+                        CharSequence text = surrounding.getText();
+                        if (text != null && from >= 0 && to <= text.length() &&
+                                from + surrounding.getOffset() == start && to + surrounding.getOffset() == end) {
+                            return text.subSequence(from, to).toString();
+                        }
+                    }
+                }
                 android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
                 request.hintMaxChars = MAX_INPUT + 1;
                 android.view.inputmethod.ExtractedText extracted = editor.getExtractedText(request, 0);
@@ -156,12 +179,15 @@ public final class Grammar {
         }
     }
 
-    private static void run(String shortcutId) {
+    private static void run(String shortcutId, boolean ask) {
         InputMethodService ime = keyboard.get();
         if (ime == null || open != null) return;
         InputConnection editor = eligible(ime);
         if (editor == null) {
-            notice(ime, "AI Actions is unavailable in this field.");
+            EditorInfo info = ime.getCurrentInputEditorInfo();
+            notice(ime, info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+                    ? "This app marked the field private. AI Actions will not send text from it."
+                    : "AI Actions is unavailable in this editor.");
             return;
         }
         try {
@@ -177,11 +203,10 @@ public final class Grammar {
                 return;
             }
             boolean fromClipboard = selection != null && selection.isEmpty() && selectionStart == selectionEnd;
-            String text = selection == null ? "" : fromClipboard && !library.providers.isEmpty()
-                    && !library.actions.isEmpty() ? copiedText(ime) : selection;
+            String text = fromClipboard && !library.providers.isEmpty() ? copiedText(ime) : selection;
             Session session = new Session(ime, editor, text, fromClipboard);
             open = session;
-            if (library.providers.isEmpty() || library.actions.isEmpty() ||
+            if (library.providers.isEmpty() || (!ask && library.actions.isEmpty()) ||
                     text.trim().isEmpty() || text.length() > MAX_INPUT) {
                 String message = library.providers.isEmpty() ? "Add a provider before sending any text."
                         : library.actions.isEmpty() ? "Add an action to get started."
@@ -190,7 +215,11 @@ public final class Grammar {
                 session.message("AI Actions", message, false, null);
                 return;
             }
-            if (shortcut == null) session.choose(library);
+            if (ask) {
+                ActionLibrary.Provider provider = library.provider(library.defaultProvider);
+                if (provider == null) session.message("Ask AI", "Set a default provider in Settings.", false, null);
+                else session.ask(provider);
+            } else if (shortcut == null) session.choose(library);
             else session.start(shortcut, library.resolve(shortcut));
         } catch (Exception e) {
             if (open != null) open.close();
@@ -413,9 +442,19 @@ public final class Grammar {
 
         void refine() {
             if (!sameEditor() || lastResult == null) return;
-            String draft = lastResult;
+            prompt("Refine current draft", "Refine", lastResult, this::preview, false);
+        }
+
+        void ask(ActionLibrary.Provider target) {
+            provider = target;
+            prompt("Ask AI", "Run", input, this::close, true);
+        }
+
+        void prompt(String title, String submitLabel, String draft, Runnable cancel, boolean ask) {
             LinearLayout panel = card();
-            panel.addView(theme.text("Refine current draft", 18, theme.ink));
+            panel.addView(theme.text(title, 18, theme.ink));
+            if (ask) panel.addView(theme.text(source() + " · " + provider.name + " · " +
+                    provider.config("Ask AI").destination(), 13, theme.muted));
             EditText prompt = new EditText(ime);
             prompt.setHint("What should change?");
             prompt.setTextColor(theme.ink);
@@ -433,15 +472,20 @@ public final class Grammar {
             LinearLayout buttons = row();
             buttons.setGravity(Gravity.END);
             buttons.addView(theme.compact("Cancel", false, false, () -> {
-                if (endPrompt()) preview(); else close();
+                if (endPrompt()) cancel.run(); else close();
             }));
-            buttons.addView(theme.compact("Refine", true, false, () -> {
+            buttons.addView(theme.compact(submitLabel, true, false, () -> {
                 String instruction = prompt.getText().toString().trim();
                 if (instruction.isEmpty()) {
-                    notice(ime, "Enter a refinement instruction.");
+                    notice(ime, "Enter an instruction.");
                     return;
                 }
-                if (endPrompt()) submit(draft, instruction, false); else close();
+                if (!endPrompt()) {
+                    close();
+                    return;
+                }
+                if (ask) action = new ActionLibrary.Preset("morphed_ask_ai", "Ask AI", instruction, provider.id, false);
+                submit(draft, instruction, false);
             }));
             panel.addView(buttons);
             if (!show(panel, true)) return;
@@ -450,7 +494,7 @@ public final class Grammar {
             InputConnection connection = prompt.onCreateInputConnection(info);
             if (connection == null || !setPromptConnection(connection, info)) {
                 notice(ime, "Could not open prompt input.");
-                if (endPrompt()) preview(); else close();
+                if (endPrompt()) cancel.run(); else close();
             }
         }
 

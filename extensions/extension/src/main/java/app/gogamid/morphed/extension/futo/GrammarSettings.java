@@ -144,6 +144,18 @@ public final class GrammarSettings extends Activity {
         }
         Spinner provider = spinner("Provider", names.toArray(new String[0]));
         if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
+        Spinner icon = spinner("Keyboard icon", ActionIcons.LABELS);
+        if (old != null) icon.setSelection(old.icon);
+        android.widget.ImageView iconPreview = new android.widget.ImageView(this);
+        iconPreview.setColorFilter(theme.ink);
+        iconPreview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        form.addView(iconPreview, new LinearLayout.LayoutParams(theme.dp(32), theme.dp(32)));
+        icon.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                iconPreview.setImageResource(ActionIcons.drawable(position));
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
         Spinner effort = spinner("Thinking level", EFFORT_LABELS);
         if (old != null) {
             for (int i = 0; i < EFFORTS.length; i++) if (EFFORTS[i].equals(old.effort)) effort.setSelection(i);
@@ -162,10 +174,11 @@ public final class GrammarSettings extends Activity {
                 toast("Too many keyboard shortcuts. Turn off one before adding another.");
                 return;
             }
-            boolean restart = shortcut.isChecked() != (old != null && old.shortcut);
+            boolean restart = shortcut.isChecked() != (old != null && old.shortcut)
+                    || (shortcut.isChecked() && old != null && old.icon != icon.getSelectedItemPosition());
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
                     value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked(),
-                    EFFORTS[effort.getSelectedItemPosition()]);
+                    EFFORTS[effort.getSelectedItemPosition()], icon.getSelectedItemPosition());
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
@@ -180,7 +193,7 @@ public final class GrammarSettings extends Activity {
             button("Duplicate", () -> {
                 String copyName = old.name.substring(0, Math.min(old.name.length(), 73)) + " (copy)";
                 ActionLibrary.Preset duplicate = new ActionLibrary.Preset(id(), copyName, old.prompt, old.provider,
-                        false, false, old.effort);
+                        false, false, old.effort, old.icon);
                 library.actions.add(duplicate);
                 persist(() -> editAction(duplicate), () -> library.actions.remove(duplicate));
             });

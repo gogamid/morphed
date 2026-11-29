@@ -16,6 +16,7 @@ final class ActionLibrary {
     static final class Preset {
         final String id, name, prompt, provider, effort;
         final boolean favorite, shortcut;
+        final int icon;
 
         Preset(String id, String name, String prompt, String provider, boolean favorite) {
             this(id, name, prompt, provider, favorite, false);
@@ -26,10 +27,16 @@ final class ActionLibrary {
         }
 
         Preset(String id, String name, String prompt, String provider, boolean favorite, boolean shortcut, String effort) {
+            this(id, name, prompt, provider, favorite, shortcut, effort, ActionIcons.defaultFor(id));
+        }
+
+        Preset(String id, String name, String prompt, String provider, boolean favorite, boolean shortcut,
+               String effort, int icon) {
             this.id = id; this.name = name; this.prompt = prompt; this.provider = provider;
             this.favorite = favorite;
             this.shortcut = shortcut;
             this.effort = effort;
+            this.icon = ActionIcons.index(icon);
         }
     }
 
@@ -89,8 +96,10 @@ final class ActionLibrary {
         JSONArray actions = saved.getJSONArray("actions");
         for (int i = 0; i < actions.length(); i++) {
             JSONObject a = actions.getJSONObject(i);
-            library.actions.add(new Preset(a.getString("id"), a.getString("name"), a.getString("prompt"),
-                    a.getString("provider"), a.getBoolean("favorite"), a.optBoolean("shortcut"), a.optString("effort")));
+            String id = a.getString("id");
+            library.actions.add(new Preset(id, a.getString("name"), a.getString("prompt"),
+                    a.getString("provider"), a.getBoolean("favorite"), a.optBoolean("shortcut"), a.optString("effort"),
+                    a.optInt("icon", ActionIcons.defaultFor(id))));
         }
         JSONArray providers = saved.getJSONArray("providers");
         for (int i = 0; i < providers.length(); i++) {
@@ -107,7 +116,7 @@ final class ActionLibrary {
         for (Preset p : actions) {
             a.put(new JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt)
                     .put("provider", p.provider).put("favorite", p.favorite).put("shortcut", p.shortcut)
-                    .put("effort", p.effort));
+                    .put("effort", p.effort).put("icon", p.icon));
         }
         JSONArray p = new JSONArray();
         for (Provider provider : providers) {

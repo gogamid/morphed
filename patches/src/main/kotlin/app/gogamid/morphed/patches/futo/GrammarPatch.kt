@@ -21,12 +21,14 @@ private const val ACTION = "${UI}Action;"
 private const val IME = "Lorg/futo/inputmethod/latin/LatinIME;"
 private const val EXT = "Lapp/gogamid/morphed/extension/futo/Grammar;"
 private const val FUNCTION = "Lkotlin/jvm/functions/Function2;"
-private const val SPELLCHECK_ICON = 0x7f08012b
+private const val LIBRARY_ICON = 0x7f08016a
+private const val ASK_ICON = 0x7f0800b3
 private const val GRAMMAR_NAME = 0x7f1209cd
 private const val GRAMMAR_RESOURCE = "morphed_grammar_title"
 private const val SHORTCUTS = "Lapp/gogamid/morphed/extension/futo/PromptShortcuts;"
 private val actionNames = listOf(GRAMMAR_RESOURCE to "AI Actions") +
-    (1..64).map { "morphed_prompt_title_$it" to "AI prompt $it" }
+    (1..64).map { "morphed_prompt_title_$it" to "AI prompt $it" } +
+    ("morphed_ask_title" to "Ask AI")
 
 private val grammarResources = resourcePatch {
     execute {
@@ -107,7 +109,7 @@ val grammarWritingActionPatch = bytecodePatch(
         // are assigned stable numeric IDs. v1..v9 are dead after the stock mapOf call.
         registry.addInstructions(index, """
             new-instance v1, $ACTION
-            const v2, $SPELLCHECK_ICON
+            const v2, $LIBRARY_ICON
             const v3, $GRAMMAR_NAME
             const/4 v4, 0x0
             new-instance v5, ${EXT.removeSuffix(";")}${'$'}Press;
@@ -117,7 +119,19 @@ val grammarWritingActionPatch = bytecodePatch(
             const/4 v8, 0x0
             const/16 v9, 0x6cc
             invoke-direct/range {v1 .. v9}, $ACTION-><init>($constructor)V
-            invoke-static {v0, v1}, $EXT->appendAction(Ljava/util/Map;Ljava/lang/Object;)Ljava/util/Map;
+            move-object v10, v1
+            new-instance v1, $ACTION
+            const v2, $ASK_ICON
+            const v3, ${GRAMMAR_NAME + 65}
+            const/4 v4, 0x0
+            new-instance v5, ${EXT.removeSuffix(";")}${'$'}Ask;
+            invoke-direct {v5}, ${EXT.removeSuffix(";")}${'$'}Ask;-><init>()V
+            const/4 v6, 0x0
+            const/4 v7, 0x0
+            const/4 v8, 0x0
+            const/16 v9, 0x6cc
+            invoke-direct/range {v1 .. v9}, $ACTION-><init>($constructor)V
+            invoke-static {v0, v10, v1}, $EXT->appendAction(Ljava/util/Map;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;
             move-result-object v0
         """.trimIndent())
 
