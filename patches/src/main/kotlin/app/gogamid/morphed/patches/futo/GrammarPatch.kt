@@ -41,7 +41,7 @@ private val grammarResources = resourcePatch {
             val settings = xml.createElement("activity")
             settings.setAttributeNS(ANDROID, "android:name", "app.gogamid.morphed.extension.futo.GrammarSettings")
             settings.setAttributeNS(ANDROID, "android:exported", "false")
-            settings.setAttributeNS(ANDROID, "android:theme", "@android:style/Theme.Material.Light.NoActionBar")
+            settings.setAttributeNS(ANDROID, "android:theme", "@style/Theme.Material3.DayNight.NoActionBar")
             app.appendChild(settings)
         }
         document("res/values/public.xml").use { xml ->
@@ -120,9 +120,9 @@ val grammarWritingActionPatch = bytecodePatch(
             method.addInstructions(0, code)
         }
         hook("onStartInput", "Landroid/view/inputmethod/EditorInfo;Z",
-            "invoke-static/range {p0 .. p0}, $EXT->editorStarted(Landroid/inputmethodservice/InputMethodService;)V")
+            "invoke-static/range {p0 .. p1}, $EXT->editorStarted(Landroid/inputmethodservice/InputMethodService;Landroid/view/inputmethod/EditorInfo;)V")
         hook("onStartInputView", "Landroid/view/inputmethod/EditorInfo;Z",
-            "invoke-static/range {p0 .. p0}, $EXT->editorStarted(Landroid/inputmethodservice/InputMethodService;)V")
+            "invoke-static/range {p0 .. p1}, $EXT->editorStarted(Landroid/inputmethodservice/InputMethodService;Landroid/view/inputmethod/EditorInfo;)V")
         listOf("onWindowHidden" to "", "onFinishInput" to "", "onFinishInputView" to "Z").forEach { (name, params) ->
             hook(name, params, "invoke-static {}, $EXT->editorFinished()V")
         }

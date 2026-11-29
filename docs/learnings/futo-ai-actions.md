@@ -14,9 +14,14 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
 3. In **Settings → Actions**, edit Grammar, Make clearer, or Shorten, or add your
    own named action. Favorites appear first; search names in the manager.
    Actions use the default provider unless assigned to a specific one.
-4. Select text in another app, choose **AI Actions** and a prompt, check the
-   destination, and tap **Send**. The preview offers **Replace**, **Copy**, and
-   **Replace & Copy**. Dismiss it to do neither.
+4. Select text in another app, or copy text and leave the cursor where you
+   want the result. Open **AI Actions**. Check the source and provider shown
+   in the picker; tapping a prompt sends the request immediately.
+5. The result offers **Replace** (or **Insert** for clipboard input), **Copy**,
+   and **Replace & Copy** (or **Insert & Copy**). **Show changes** identifies
+   additions with underlining and removals with strikethrough. **Try again**
+   resends the original input and asks for another phrasing. A retry may
+   return the same result and can consume additional provider usage.
 
 There is no fixed number of actions. The encrypted library has an 8 MiB
 storage guard; names and prompts are limited to 80 and 4,000 characters.
@@ -41,8 +46,12 @@ The OpenCode preset selects **pay-as-you-go**, not Go.
 
 ## Privacy and validation
 
-Selection and prompt are sent only after confirmation; password and private
-editors are excluded. A changed editor or selection invalidates the preview.
+The selection takes precedence. If there is no selection, the picker snapshots
+plain clipboard text (not clipboard items marked sensitive). No clipboard
+listener or background sending is used. Tapping a named action is the send
+step; password and private editors are excluded. Changing the editor, cursor,
+or selection invalidates the result. A different clipboard item is not picked
+up mid-session.
 Replace edits directly without touching the clipboard. Copy marks the clip
 sensitive, but other apps or clipboard history may still retain it.
 Profiles and keys are encrypted and excluded from Android backup; outputs
@@ -52,6 +61,8 @@ loopback IPv4 servers. No redirects or fallback to another provider.
 Design references: [Writing Tools](https://github.com/theJayTea/WritingTools)
 for named commands and per-command provider overrides; [ProseFlow](https://github.com/LSXPrime/ProseFlow)
 for action management, favorites, and result review. No code was copied.
+The review panel uses FUTO's active Material color roles with a light/dark
+fallback, and settings uses the APK's existing Material3 DayNight style.
 
 Manual validation after CLI checks: test action management and profile changes;
 verify the three output choices; move the selection during a request;

@@ -36,9 +36,11 @@ public final class GrammarSettings extends Activity {
             "https://generativelanguage.googleapis.com/v1beta/models"};
     private LinearLayout form;
     private ActionLibrary library;
+    private ReviewTheme theme;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        theme = new ReviewTheme(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         try {
@@ -52,6 +54,8 @@ public final class GrammarSettings extends Activity {
 
     private void screen(String title) {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(theme.surface);
         form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setFocusableInTouchMode(true);
@@ -60,13 +64,17 @@ public final class GrammarSettings extends Activity {
         form.setPadding(margin, margin, margin, margin);
         scroll.addView(form);
         setContentView(scroll);
-        label(title).setTextSize(24);
+        TextView heading = label(title);
+        heading.setTextSize(24);
+        heading.setTextColor(theme.ink);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         form.requestFocus();
     }
 
     private void home() {
         screen("AI Actions settings");
-        label("Unofficial Morphed modification of FUTO Keyboard. Only selected text is sent, after you confirm.");
+        label("Unofficial Morphed modification. Tapping an action sends selected text or the clipboard " +
+                "to the provider shown. Nothing is sent just by opening AI Actions.");
         button("Actions (" + library.actions.size() + ")", this::actions);
         button("Providers (" + library.providers.size() + ")", this::providers);
         if (library.providers.isEmpty()) label("Start by adding a provider. Grammar is already in your action list.");
@@ -260,9 +268,10 @@ public final class GrammarSettings extends Activity {
     }
 
     private TextView label(String text) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        form.addView(view);
+        TextView view = theme.text(text, 14, theme.muted);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.topMargin = theme.dp(12);
+        form.addView(view, layout);
         return view;
     }
 
@@ -301,11 +310,10 @@ public final class GrammarSettings extends Activity {
     }
 
     private void button(String text, Runnable click) {
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setText(text);
-        button.setOnClickListener(view -> click.run());
-        form.addView(button);
+        boolean primary = text.startsWith("Save ") || text.startsWith("Add ");
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.topMargin = theme.dp(8);
+        form.addView(theme.control(text, primary, click), layout);
     }
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
