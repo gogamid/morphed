@@ -27,6 +27,9 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
 6. **Settings → Actions → Edit action → Thinking level** sets reasoning effort
    for that prompt, including retries and refinements. **Provider default**
    sends no effort parameter. Supported values depend on the model and API.
+   In the result card, **⋯ → Retry with thinking level** repeats the request
+   behind the displayed draft (including a refinement) with a one-time
+   override. It does not change the saved action.
 
 There is no fixed number of actions. The encrypted library has an 8 MiB
 storage guard; names and prompts are limited to 80 and 4,000 characters.

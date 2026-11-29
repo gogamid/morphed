@@ -259,6 +259,7 @@ public final class Grammar {
         ActionLibrary.Provider provider;
         ActionLibrary.Preset action;
         String lastResult;
+        Attempt lastSuccessful;
         List<TextChanges.Part> changes;
         InputConnection promptConnection;
 
@@ -322,13 +323,17 @@ public final class Grammar {
         }
 
         void submit(String baseline, String instruction, boolean retry) {
+            submit(baseline, instruction, retry, action.effort);
+        }
+
+        void submit(String baseline, String instruction, boolean retry, String effort) {
             if (lastResult == null ? !valid() : !sameEditor()) {
                 notice(ime, "The selection changed. Open AI Actions again.");
                 close();
                 return;
             }
             WritingConfig config = provider.config(instruction);
-            Runnable again = () -> submit(baseline, instruction, retry);
+            Runnable again = () -> submit(baseline, instruction, retry, effort);
             if (!message(action.name, "Waiting for " + provider.name + "…", true, null)) return;
             waiting = true;
             int id = ++requestId;
@@ -341,11 +346,12 @@ public final class Grammar {
             MAIN.postDelayed(deadline, 125_000);
             task = NETWORK.submit(() -> {
                 try {
-                    String rewritten = WritingRequest.rewrite(config, baseline, retry, action.effort);
+                    String rewritten = WritingRequest.rewrite(config, baseline, retry, effort);
                     List<TextChanges.Part> diff = TextChanges.diff(baseline, rewritten);
                     MAIN.post(() -> {
                         if (!complete(id)) return;
                         lastResult = rewritten;
+                        lastSuccessful = new Attempt(baseline, instruction, effort);
                         changes = diff;
                         preview();
                     });
@@ -359,6 +365,16 @@ public final class Grammar {
                     });
                 }
             });
+        }
+
+        private static final class Attempt {
+            final String input, instruction, effort;
+
+            Attempt(String input, String instruction, String effort) {
+                this.input = input;
+                this.instruction = instruction;
+                this.effort = effort;
+            }
         }
 
         boolean complete(int id) {
@@ -413,6 +429,19 @@ public final class Grammar {
             more.setOnClickListener(v -> {
                 PopupMenu menu = new PopupMenu(ime, more);
                 menu.getMenu().add("Refine with a prompt…").setOnMenuItemClickListener(item -> { refine(); return true; });
+                Attempt attempt = lastSuccessful;
+                if (attempt != null) {
+                    android.view.SubMenu levels = menu.getMenu().addSubMenu("Retry with thinking level");
+                    for (int i = 0; i < ThinkingLevels.VALUES.length; i++) {
+                        String effort = ThinkingLevels.VALUES[i];
+                        if (!ThinkingLevels.offers(provider.protocol, effort)) continue;
+                        String label = ThinkingLevels.LABELS[i] + (effort.equals(attempt.effort) ? " (current)" : "");
+                        levels.add(label).setOnMenuItemClickListener(item -> {
+                            submit(attempt.input, attempt.instruction, true, effort);
+                            return true;
+                        });
+                    }
+                }
                 if (canWrite) menu.getMenu().add(verb + " & copy").setOnMenuItemClickListener(item -> {
                         output(text, true, true);
                         return true;

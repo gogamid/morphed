@@ -34,8 +34,6 @@ public final class GrammarSettings extends Activity {
     private static final String[] ENDPOINTS = {WritingConfig.DEFAULT_URL,
             "https://api.openai.com/v1/responses", "https://api.anthropic.com/v1/messages",
             "https://generativelanguage.googleapis.com/v1beta/models"};
-    private static final String[] EFFORTS = {"", "low", "medium", "high", "xhigh", "max"};
-    private static final String[] EFFORT_LABELS = {"Provider default", "Low", "Medium", "High", "Extra high", "Max"};
     private LinearLayout form;
     private ActionLibrary library;
     private ReviewTheme theme;
@@ -183,10 +181,8 @@ public final class GrammarSettings extends Activity {
             refreshIcon.run();
         }));
         form.addView(iconButton, new LinearLayout.LayoutParams(-1, -2));
-        Spinner effort = spinner("Thinking level", EFFORT_LABELS);
-        if (old != null) {
-            for (int i = 0; i < EFFORTS.length; i++) if (EFFORTS[i].equals(old.effort)) effort.setSelection(i);
-        }
+        Spinner effort = spinner("Thinking level", ThinkingLevels.LABELS);
+        if (old != null) effort.setSelection(ThinkingLevels.index(old.effort));
         label("Use Provider default unless your model supports the selected level. Higher levels can take longer.");
         CheckBox favorite = check("Favorite (show first)", old != null && old.favorite);
         CheckBox shortcut = check("Show in FUTO actions", old != null && old.shortcut);
@@ -207,7 +203,7 @@ public final class GrammarSettings extends Activity {
                     (old.icon != icon[0] || !old.customIcon.equals(customIcon[0])));
             ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
                     value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked(), shortcut.isChecked(),
-                    EFFORTS[effort.getSelectedItemPosition()], icon[0], customIcon[0]);
+                    ThinkingLevels.VALUES[effort.getSelectedItemPosition()], icon[0], customIcon[0]);
             int index = old == null ? -1 : library.actions.indexOf(old);
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
