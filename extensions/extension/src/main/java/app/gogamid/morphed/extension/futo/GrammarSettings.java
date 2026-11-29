@@ -1,69 +1,262 @@
 package app.gogamid.morphed.extension.futo;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
-/** Non-exported configuration screen; never receives any editor text. */
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.UUID;
+
 public final class GrammarSettings extends Activity {
+    private static final int TEXT = InputType.TYPE_CLASS_TEXT;
+    private static final int URL = TEXT | InputType.TYPE_TEXT_VARIATION_URI;
+    private static final int SECRET = TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+    private static final int MULTILINE = TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+    private static final String[] PROTOCOL_LABELS = {"OpenAI-compatible Chat Completions",
+            "OpenAI Responses", "Anthropic Messages", "Google Gemini"};
+    private static final String[] PROTOCOLS = {"chat", "responses", "anthropic", "gemini"};
+    private static final String[] ENDPOINTS = {WritingConfig.DEFAULT_URL,
+            "https://api.openai.com/v1/responses", "https://api.anthropic.com/v1/messages",
+            "https://generativelanguage.googleapis.com/v1beta/models"};
     private LinearLayout form;
-    private WritingConfig saved;
-    private EditText endpoint;
-    private EditText model;
-    private EditText key;
-    private EditText prompt;
-    private CheckBox clear;
-    private TextView status;
+    private ActionLibrary library;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        try {
+            library = ActionLibrary.load(this);
+            home();
+        } catch (Exception e) {
+            screen("AI Actions");
+            label("Could not load encrypted settings. Existing settings were not overwritten.");
+        }
+    }
+
+    private void screen(String title) {
         ScrollView scroll = new ScrollView(this);
-        scroll.setSaveEnabled(false);
         form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
+        form.setFocusableInTouchMode(true);
         form.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         int margin = Math.round(18 * getResources().getDisplayMetrics().density);
         form.setPadding(margin, margin, margin, margin);
         scroll.addView(form);
         setContentView(scroll);
+        label(title).setTextSize(24);
+        form.requestFocus();
+    }
 
-        TextView title = label("Grammar settings");
-        title.setTextSize(23);
-        label("Unofficial Morphed modification of FUTO Keyboard. Grammar sends only selected text " +
-                "after you confirm. Your provider may retain what you send.");
-        status = new TextView(this);
-        try {
-            saved = WritingConfig.read(this);
-        } catch (Exception e) {
-            status.setText("Could not load saved settings. You can save a new configuration.");
-        }
-        endpoint = field("Full API URL ending in /chat/completions",
-                saved == null ? WritingConfig.DEFAULT_URL : saved.endpoint,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        model = field("Model ID", saved == null ? WritingConfig.DEFAULT_MODEL : saved.model, InputType.TYPE_CLASS_TEXT);
-        key = field(saved != null && !saved.key.isEmpty() ? "API key (saved; leave blank to keep)" : "API key (optional)",
-                "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        clear = new CheckBox(this);
-        clear.setText("Remove saved key");
-        if (saved != null && !saved.key.isEmpty()) form.addView(clear);
-        prompt = field("Prompt", saved == null ? WritingConfig.DEFAULT_PROMPT : saved.prompt,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    private void home() {
+        screen("AI Actions settings");
+        label("Unofficial Morphed modification of FUTO Keyboard. Only selected text is sent, after you confirm.");
+        button("Actions (" + library.actions.size() + ")", this::actions);
+        button("Providers (" + library.providers.size() + ")", this::providers);
+        if (library.providers.isEmpty()) label("Start by adding a provider. Grammar is already in your action list.");
+    }
+
+    private void actions() {
+        screen("Actions");
+        button("Add action", () -> editAction(null));
+        EditText search = field("Search action names", "", TEXT, 120);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        form.addView(rows);
+        Runnable filter = () -> {
+            rows.removeAllViews();
+            String query = value(search).toLowerCase(Locale.ROOT);
+            ArrayList<ActionLibrary.Preset> ordered = new ArrayList<>(library.actions);
+            ordered.sort((a, b) -> Boolean.compare(b.favorite, a.favorite));
+            for (ActionLibrary.Preset action : ordered) {
+                if (action.name.toLowerCase(Locale.ROOT).contains(query)) {
+                    Button row = new Button(this);
+                    row.setAllCaps(false);
+                    row.setText((action.favorite ? "★  " : "") + action.name);
+                    row.setOnClickListener(v -> editAction(action));
+                    rows.addView(row);
+                }
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        filter.run();
+        button("Back to settings", this::home);
+    }
+
+    private void editAction(ActionLibrary.Preset old) {
+        screen(old == null ? "New action" : "Edit action");
+        EditText name = field("Name", old == null ? "" : old.name, TEXT, 80);
+        EditText prompt = field("Prompt", old == null ? "" : old.prompt, MULTILINE, 4000);
         prompt.setMinLines(3);
-        Button save = new Button(this);
-        save.setText("Save");
-        save.setOnClickListener(view -> save());
-        form.addView(save);
-        form.addView(status);
+        ArrayList<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        names.add("Use default provider");
+        ids.add("");
+        for (ActionLibrary.Provider provider : library.providers) {
+            names.add(provider.name);
+            ids.add(provider.id);
+        }
+        Spinner provider = spinner("Provider", names.toArray(new String[0]));
+        if (old != null) provider.setSelection(Math.max(0, ids.indexOf(old.provider)));
+        CheckBox favorite = check("Favorite (show first)", old != null && old.favorite);
+        Runnable save = () -> {
+            if (value(name).isEmpty() || value(prompt).isEmpty()) {
+                toast("Enter a name and a prompt.");
+                return;
+            }
+            ActionLibrary.Preset next = new ActionLibrary.Preset(old == null ? id() : old.id, value(name),
+                    value(prompt), ids.get(provider.getSelectedItemPosition()), favorite.isChecked());
+            int index = old == null ? -1 : library.actions.indexOf(old);
+            if (index < 0) library.actions.add(next); else library.actions.set(index, next);
+            persist(this::actions, () -> {
+                if (index < 0) library.actions.remove(next); else library.actions.set(index, old);
+            });
+        };
+        button("Save action", save);
+        if (old != null) {
+            button("Duplicate", () -> {
+                String copyName = old.name.substring(0, Math.min(old.name.length(), 73)) + " (copy)";
+                ActionLibrary.Preset duplicate = new ActionLibrary.Preset(id(), copyName, old.prompt, old.provider, false);
+                library.actions.add(duplicate);
+                persist(() -> editAction(duplicate), () -> library.actions.remove(duplicate));
+            });
+            button("Delete action", () -> confirmDelete(old.name, () -> {
+                int index = library.actions.indexOf(old);
+                library.actions.remove(index);
+                persist(this::actions, () -> library.actions.add(index, old));
+            }));
+        }
+        button("Cancel", this::actions);
+    }
+
+    private void providers() {
+        screen("Providers");
+        label("Set up a provider once and reuse it across actions. The first provider becomes the default.");
+        button("Add provider", () -> {
+            String[] presets = {"OpenAI", "OpenRouter", "Ollama", "Anthropic", "Google Gemini",
+                    "OpenCode Console (pay-as-you-go)", "Custom"};
+            new AlertDialog.Builder(this).setTitle("Choose a provider")
+                    .setItems(presets, (d, which) -> {
+                        String provider = presets[which];
+                        switch (which) {
+                            case 0: editProvider(null, provider, ENDPOINTS[0], "gpt-4.1-mini", 0); break;
+                            case 1: editProvider(null, provider, "https://openrouter.ai/api/v1/chat/completions", "", 0); break;
+                            case 2: editProvider(null, provider, "http://127.0.0.1:11434/v1/chat/completions", "", 0); break;
+                            case 3: editProvider(null, provider, ENDPOINTS[2], "", 2); break;
+                            case 4: editProvider(null, provider, ENDPOINTS[3], "", 3); break;
+                            case 5: editProvider(null, provider, "https://opencode.ai/inference/openai/v1/chat/completions", "glm-5.3-flash", 0); break;
+                            default: editProvider(null, "", "", "", 0);
+                        }
+                    }).setNegativeButton("Cancel", null).show();
+        });
+        for (ActionLibrary.Provider provider : library.providers) {
+            button(provider.name + (provider.id.equals(library.defaultProvider) ? " · Default" : ""),
+                    () -> editProvider(provider, provider.name, provider.endpoint, provider.model, protocolIndex(provider.protocol)));
+        }
+        button("Back to settings", this::home);
+    }
+
+    private void editProvider(ActionLibrary.Provider old, String preset, String address, String modelId, int type) {
+        screen(old == null ? "New provider" : "Edit provider");
+        EditText name = field("Profile name", preset, TEXT, 80);
+        Spinner protocol = spinner("API format", PROTOCOL_LABELS);
+        protocol.setSelection(type);
+        EditText endpoint = field("Endpoint URL (Gemini: URL ending in /models)", address, URL, 2048);
+        EditText model = field("Exact model ID", modelId, TEXT, 256);
+        EditText key = field(old != null && !old.key.isEmpty() ? "API key (blank keeps saved key)" : "API key",
+                "", SECRET, 2048);
+        CheckBox clear = check("Remove saved API key", false);
+        clear.setVisibility(old != null && !old.key.isEmpty() ? View.VISIBLE : View.GONE);
+        CheckBox makeDefault = check("Use as the default provider", library.providers.isEmpty() ||
+                old != null && old.id.equals(library.defaultProvider));
+        makeDefault.setEnabled(!makeDefault.isChecked());
+        int advancedStart = form.getChildCount() + 1;
+        button("Advanced: extra request header", () -> {
+            for (int i = advancedStart; i < advancedStart + 5; i++) form.getChildAt(i).setVisibility(View.VISIBLE);
+        });
+        label("Optional, HTTPS only. For OpenCode use x-opencode-session with {session} to generate an ID per request.");
+        EditText headerName = field("Header name", old == null ? "" : old.headerName, TEXT, 64);
+        EditText headerValue = field("Header value", old == null ? "" : old.headerValue, SECRET, 2048);
+        if (old == null || old.headerName.isEmpty()) {
+            for (int i = advancedStart; i < form.getChildCount(); i++) form.getChildAt(i).setVisibility(View.GONE);
+        }
+        button("Save provider", () -> {
+            String url = value(endpoint);
+            String format = PROTOCOLS[protocol.getSelectedItemPosition()];
+            String apiKey = value(key);
+            if (apiKey.isEmpty() && !clear.isChecked() && old != null && !old.key.isEmpty()) {
+                if (!url.equals(old.endpoint) || !format.equals(old.protocol)) {
+                    toast("Re-enter or remove the saved key before changing the endpoint or API format.");
+                    return;
+                }
+                apiKey = old.key;
+            }
+            if (old != null && !old.headerValue.isEmpty() && !"{session}".equals(old.headerValue) &&
+                    (!url.equals(old.endpoint) || !format.equals(old.protocol)) && value(headerValue).equals(old.headerValue)) {
+                toast("Remove or change the saved extra header value before changing the endpoint or API format.");
+                return;
+            }
+            ActionLibrary.Provider next = new ActionLibrary.Provider(old == null ? id() : old.id,
+                    value(name), url, value(model), apiKey, format, value(headerName), value(headerValue));
+            if (next.name.isEmpty() || !next.config("Test").valid()) {
+                toast("Check the name, URL, model, key, and header. Plain HTTP requires a private IPv4 address and no credentials.");
+                return;
+            }
+            String previousDefault = library.defaultProvider;
+            if (makeDefault.isChecked()) library.defaultProvider = next.id;
+            int index = old == null ? -1 : library.providers.indexOf(old);
+            if (index < 0) library.providers.add(next); else library.providers.set(index, next);
+            persist(this::providers, () -> {
+                library.defaultProvider = previousDefault;
+                if (index < 0) library.providers.remove(next); else library.providers.set(index, old);
+            });
+        });
+        if (old != null) button("Delete provider", () -> confirmDelete(old.name, () -> {
+            int index = library.providers.indexOf(old);
+            String previous = library.defaultProvider;
+            library.providers.remove(index);
+            // Don't silently reroute actions to another provider.
+            if (old.id.equals(previous)) library.defaultProvider = "";
+            persist(this::providers, () -> {
+                library.providers.add(index, old);
+                library.defaultProvider = previous;
+            });
+        }));
+        button("Cancel", this::providers);
+    }
+
+    private void persist(Runnable done, Runnable undo) {
+        try {
+            library.save(this);
+            done.run();
+        } catch (Exception e) {
+            undo.run();
+            toast("Could not save settings securely, or the library is too large.");
+        }
+    }
+
+    private void confirmDelete(String name, Runnable delete) {
+        new AlertDialog.Builder(this).setTitle("Delete " + name + "?").setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (d, w) -> delete.run()).show();
     }
 
     private TextView label(String text) {
@@ -73,40 +266,53 @@ public final class GrammarSettings extends Activity {
         return view;
     }
 
-    private EditText field(String label, String initial, int type) {
+    private EditText field(String label, String initial, int type, int max) {
         TextView caption = label(label);
         EditText edit = new EditText(this);
         edit.setId(View.generateViewId());
         caption.setLabelFor(edit.getId());
         edit.setSaveEnabled(false);
         edit.setInputType(type);
-        edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        edit.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
         edit.setText(initial);
         form.addView(edit);
         return edit;
     }
 
-    private void save() {
-        String url = endpoint.getText().toString().trim();
-        String apiKey = key.getText().toString().trim();
-        if (apiKey.isEmpty() && !clear.isChecked() && saved != null && !saved.key.isEmpty()) {
-            if (!url.equals(saved.endpoint)) {
-                status.setText("Re-enter or remove the saved key before changing the provider URL.");
-                return;
-            }
-            apiKey = saved.key;
-        }
-        WritingConfig config = new WritingConfig(url, model.getText().toString().trim(), apiKey,
-                prompt.getText().toString().trim());
-        if (!config.valid()) {
-            status.setText("Check the URL, model and prompt. Use HTTPS, or HTTP with a private IPv4 address and no key.");
-            return;
-        }
-        try {
-            WritingConfig.save(this, config);
-            finish();
-        } catch (Exception e) {
-            status.setText("Could not save provider settings securely.");
-        }
+    private Spinner spinner(String title, String[] values) {
+        TextView caption = label(title);
+        Spinner spinner = new Spinner(this);
+        spinner.setId(View.generateViewId());
+        caption.setLabelFor(spinner.getId());
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        form.addView(spinner);
+        return spinner;
+    }
+
+    private CheckBox check(String text, boolean selected) {
+        CheckBox view = new CheckBox(this);
+        view.setText(text);
+        view.setChecked(selected);
+        form.addView(view);
+        return view;
+    }
+
+    private void button(String text, Runnable click) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(text);
+        button.setOnClickListener(view -> click.run());
+        form.addView(button);
+    }
+
+    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+    private static String value(EditText edit) { return edit.getText().toString().trim(); }
+    private static String id() { return UUID.randomUUID().toString(); }
+    private static int protocolIndex(String protocol) {
+        for (int i = 0; i < PROTOCOLS.length; i++) if (PROTOCOLS[i].equals(protocol)) return i;
+        return 0;
     }
 }

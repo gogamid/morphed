@@ -2,10 +2,13 @@ package app.gogamid.morphed.extension.futo;
 
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.os.IBinder;
 import android.text.InputType;
 import android.view.Window;
@@ -15,6 +18,7 @@ import android.view.inputmethod.InputConnection;
 import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -102,28 +106,30 @@ public final class Grammar {
         if (ime == null || open != null) return;
         InputConnection editor = eligible(ime);
         if (editor == null) {
-            notice(ime, "Grammar is unavailable in this field.");
+            notice(ime, "AI Actions is unavailable in this field.");
             return;
         }
         String text = selected(editor);
         try {
-            WritingConfig provider = WritingConfig.read(ime);
+            ActionLibrary library = ActionLibrary.load(ime);
             Session session = new Session(ime, editor, text);
             open = session;
-            if (provider == null || text.trim().isEmpty() || text.length() > 8000) {
-                String message = provider == null ? "Configure a provider before sending any text."
+            if (library.providers.isEmpty() || library.actions.isEmpty() ||
+                    text.trim().isEmpty() || text.length() > 8000) {
+                String message = library.providers.isEmpty() ? "Add a provider before sending any text."
+                        : library.actions.isEmpty() ? "Add an action to get started."
                         : text.length() > 8000 ? "Select at most 8,000 characters."
-                        : "Highlight the text you want to improve, then open Grammar again.";
+                        : "Highlight the text you want to improve, then open AI Actions again.";
                 session.show(new AlertDialog.Builder(ime, android.R.style.Theme_Material_Light_Dialog_Alert)
-                        .setTitle("Grammar").setMessage(message)
+                        .setTitle("AI Actions").setMessage(message)
                         .setPositiveButton("Settings", (dialog, which) -> settings(ime))
                         .setNegativeButton("Close", null));
                 return;
             }
-            session.confirm(provider);
+            session.choose(library);
         } catch (Exception e) {
             if (open != null) open.close();
-            notice(ime, "Could not open Grammar settings.");
+            notice(ime, "Could not open AI Actions settings.");
         }
     }
 
@@ -132,7 +138,7 @@ public final class Grammar {
             ime.startActivity(new Intent(ime, GrammarSettings.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
-            notice(ime, "Could not open Grammar settings.");
+            notice(ime, "Could not open AI Actions settings.");
         }
     }
 
@@ -160,11 +166,34 @@ public final class Grammar {
                     eligible(ime) == editor && input.equals(selected(editor));
         }
 
-        void confirm(WritingConfig config) {
+        void choose(ActionLibrary library) {
+            ArrayList<ActionLibrary.Preset> actions = new ArrayList<>(library.actions);
+            actions.sort((a, b) -> Boolean.compare(b.favorite, a.favorite));
+            CharSequence[] names = new CharSequence[actions.size()];
+            for (int i = 0; i < names.length; i++) {
+                ActionLibrary.Preset action = actions.get(i);
+                names[i] = (action.favorite ? "★  " : "") + action.name;
+            }
+            show(builder().setItems(names, (dialog, which) -> {
+                ActionLibrary.Preset action = actions.get(which);
+                ActionLibrary.Provider provider = library.resolve(action);
+                if (provider == null) {
+                    show(builder().setMessage("Choose a provider for this action in Settings.")
+                            .setPositiveButton("Settings", (d, w) -> settings(ime)));
+                } else {
+                    confirm(action, provider);
+                }
+            }).setNegativeButton("Cancel", null)
+                    .setNeutralButton("Manage actions", (dialog, which) -> settings(ime)));
+        }
+
+        void confirm(ActionLibrary.Preset action, ActionLibrary.Provider provider) {
+            WritingConfig config = provider.config(action.prompt);
             String destination = config.destination();
             String warning = config.url().getScheme().equalsIgnoreCase("http")
                     ? "\n\nThis local HTTP connection is not encrypted." : "";
-            show(builder().setMessage("Send the selected text and prompt to " + destination + "?" + warning)
+            show(builder().setTitle(action.name).setMessage("Send the selected text and prompt to "
+                            + provider.name + " (" + destination + ")?" + warning)
                     .setNegativeButton("Cancel", null)
                     .setNeutralButton("Settings", (d, which) -> settings(ime))
                     .setPositiveButton("Send", (d, which) -> send(config)));
@@ -172,7 +201,7 @@ public final class Grammar {
 
         void send(WritingConfig config) {
             if (!valid()) {
-                notice(ime, "The selection changed. Open Grammar again.");
+                notice(ime, "The selection changed. Open AI Actions again.");
                 close();
                 return;
             }
@@ -197,22 +226,47 @@ public final class Grammar {
                 close();
                 return;
             }
-            show(builder().setMessage(text).setNegativeButton("Cancel", null)
-                    .setPositiveButton("Replace selection", (d, which) -> {
-                        boolean replaced = false;
-                        try {
-                            replaced = valid() && editor.finishComposingText() && valid() &&
-                                    editor.commitText(text, 1);
-                        } catch (RuntimeException ignored) {
-                            // The editor vanished or does not implement replacement.
-                        }
-                        if (!replaced) notice(ime, "Could not replace the selection.");
-                    }));
+            show(builder().setMessage(text)
+                    .setNeutralButton("Copy", (d, which) -> output(text, false, true))
+                    .setNegativeButton("Replace & Copy", (d, which) -> output(text, true, true))
+                    .setPositiveButton("Replace", (d, which) -> output(text, true, false)));
+        }
+
+        void output(String text, boolean replace, boolean copy) {
+            if (!valid()) return;
+            boolean copied = copy && copy(text);
+            boolean replaced = replace && replace(text);
+            if (copy && !copied) notice(ime, "Could not copy the result.");
+            if (replace && !replaced) notice(ime, "Could not replace the selection.");
+            if (copy && !replace && copied) notice(ime, "Copied.");
+        }
+
+        boolean replace(String text) {
+            try {
+                return valid() && editor.finishComposingText() && valid() && editor.commitText(text, 1);
+            } catch (RuntimeException ignored) {
+                return false;
+            }
+        }
+
+        boolean copy(String text) {
+            try {
+                ClipboardManager clipboard = ime.getSystemService(ClipboardManager.class);
+                if (clipboard == null) return false;
+                ClipData clip = ClipData.newPlainText("AI Actions result", text);
+                PersistableBundle privacy = new PersistableBundle();
+                privacy.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(privacy);
+                clipboard.setPrimaryClip(clip);
+                return true;
+            } catch (RuntimeException ignored) {
+                return false;
+            }
         }
 
         AlertDialog.Builder builder() {
             return new AlertDialog.Builder(ime, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("Grammar");
+                    .setTitle("AI Actions");
         }
 
         boolean show(AlertDialog.Builder builder) {
@@ -234,6 +288,7 @@ public final class Grammar {
             attributes.token = token;
             window.setAttributes(attributes);
             window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             next.setOnDismissListener(ignored -> {
                 if (dialog == next) close();
             });

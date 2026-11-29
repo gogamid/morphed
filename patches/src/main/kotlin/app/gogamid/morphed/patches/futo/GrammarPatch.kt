@@ -60,7 +60,7 @@ private val grammarResources = resourcePatch {
         document("res/values/strings.xml").use { xml ->
             xml.documentElement.appendChild(xml.createElement("string").apply {
                 setAttribute("name", GRAMMAR_RESOURCE)
-                textContent = "Grammar"
+                textContent = "AI Actions"
             })
         }
     }
@@ -68,8 +68,8 @@ private val grammarResources = resourcePatch {
 
 @Suppress("unused")
 val grammarWritingActionPatch = bytecodePatch(
-    name = "Grammar writing action",
-    description = "Add a Grammar action with an editable AI prompt. Sends only selected text after confirmation to an OpenAI-compatible endpoint.",
+    name = "AI writing actions",
+    description = "Add an editable prompt library and provider profiles. Preview selected-text rewrites, then replace, copy, or both.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_FUTO_KEYBOARD)

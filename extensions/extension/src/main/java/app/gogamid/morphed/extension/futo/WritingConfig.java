@@ -31,12 +31,26 @@ final class WritingConfig {
     final String model;
     final String key;
     final String prompt;
+    final String protocol;
+    final String headerName, headerValue;
 
     WritingConfig(String endpoint, String model, String key, String prompt) {
+        this(endpoint, model, key, prompt, "chat");
+    }
+
+    WritingConfig(String endpoint, String model, String key, String prompt, String protocol) {
+        this(endpoint, model, key, prompt, protocol, "", "");
+    }
+
+    WritingConfig(String endpoint, String model, String key, String prompt, String protocol,
+                  String headerName, String headerValue) {
         this.endpoint = endpoint;
         this.model = model;
         this.key = key;
         this.prompt = prompt;
+        this.protocol = protocol;
+        this.headerName = headerName;
+        this.headerValue = headerValue;
     }
 
     URI url() {
@@ -75,11 +89,22 @@ final class WritingConfig {
     boolean valid() {
         return url() != null && !model.isEmpty() && model.length() <= 256 &&
                 !prompt.isEmpty() && prompt.length() <= 4_000 && key.length() <= 2_048 &&
-                key.matches("[!-~]*");
+                key.matches("[!-~]*") && validHeader() && ("chat".equals(protocol) || "responses".equals(protocol)
+                || ("anthropic".equals(protocol) || "gemini".equals(protocol)) && !key.isEmpty());
     }
 
-    private static AtomicFile file(Context context) {
-        return new AtomicFile(new File(context.getNoBackupFilesDir(), "morphed-grammar"));
+    private boolean validHeader() {
+        if (headerName.isEmpty()) return headerValue.isEmpty();
+        String name = headerName.toLowerCase(Locale.ROOT);
+        return "https".equalsIgnoreCase(url().getScheme())
+                && name.matches("x-[a-z0-9-]{1,62}")
+                && !name.startsWith("x-forwarded-") && !name.equals("x-api-key")
+                && !name.equals("x-goog-api-key") && !name.equals("x-http-method-override")
+                && !headerValue.isEmpty() && headerValue.length() <= 2048 && headerValue.matches("[ -~]+");
+    }
+
+    private static AtomicFile file(Context context, String name) {
+        return new AtomicFile(new File(context.getNoBackupFilesDir(), name));
     }
 
     private static SecretKey encryptionKey(boolean create) throws Exception {
@@ -97,32 +122,36 @@ final class WritingConfig {
     }
 
     static synchronized WritingConfig read(Context context) throws Exception {
-        byte[] bytes;
-        try {
-            bytes = file(context).readFully();
-        } catch (FileNotFoundException missing) {
-            return null;
-        }
-        if (bytes.length <= IV_BYTES || bytes.length > 65_536) throw new IllegalStateException();
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, encryptionKey(false), new GCMParameterSpec(128, bytes, 0, IV_BYTES));
-        JSONObject data = new JSONObject(new String(
-                cipher.doFinal(bytes, IV_BYTES, bytes.length - IV_BYTES), StandardCharsets.UTF_8));
+        JSONObject data = readEncrypted(context, "morphed-grammar");
+        if (data == null) return null;
         WritingConfig config = new WritingConfig(data.getString("endpoint"), data.getString("model"),
                 data.getString("key"), data.getString("prompt"));
         if (!config.valid()) throw new IllegalStateException();
         return config;
     }
 
-    static synchronized void save(Context context, WritingConfig config) throws Exception {
-        if (!config.valid()) throw new IllegalArgumentException();
-        byte[] data = new JSONObject().put("endpoint", config.endpoint).put("model", config.model)
-                .put("key", config.key).put("prompt", config.prompt).toString().getBytes(StandardCharsets.UTF_8);
+    static synchronized JSONObject readEncrypted(Context context, String name) throws Exception {
+        byte[] bytes;
+        try {
+            bytes = file(context, name).readFully();
+        } catch (FileNotFoundException missing) {
+            return null;
+        }
+        if (bytes.length <= IV_BYTES || bytes.length > 8_388_608) throw new IllegalStateException();
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, encryptionKey(false), new GCMParameterSpec(128, bytes, 0, IV_BYTES));
+        return new JSONObject(new String(
+                cipher.doFinal(bytes, IV_BYTES, bytes.length - IV_BYTES), StandardCharsets.UTF_8));
+    }
+
+    static synchronized void saveEncrypted(Context context, String name, JSONObject json) throws Exception {
+        byte[] data = json.toString().getBytes(StandardCharsets.UTF_8);
+        if (data.length + 28 > 8_388_608) throw new IllegalArgumentException("Library is too large");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey(true));
         if (cipher.getIV().length != IV_BYTES) throw new IllegalStateException();
         byte[] encrypted = cipher.doFinal(data);
-        AtomicFile file = file(context);
+        AtomicFile file = file(context, name);
         FileOutputStream stream = file.startWrite();
         try {
             stream.write(cipher.getIV());
