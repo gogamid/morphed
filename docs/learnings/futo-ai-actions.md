@@ -35,9 +35,9 @@ the older candidate using the same APK signing key.
 
 ## One-tap FUTO shortcuts
 
-Turn on **Show in FUTO actions** when editing any saved prompt. Then close
-settings, force stop the patched FUTO Keyboard from Android App info, and open
-FUTO again. In FUTO's own **Edit actions** screen, put the named prompt in
+Turn on **Show in FUTO actions** when editing any saved prompt. Save and accept
+**Restart FUTO**, or use that button later on the AI Actions settings home
+screen. Tap a text field to reopen the keyboard if needed. In FUTO's own **Edit actions** screen, put the named prompt in
 **Favorites**, the pinned slot, or the action key. Tapping it directly runs
 the preset against the current selection or clipboard and opens the usual
 result card, without opening the AI Actions picker. It uses the preset's

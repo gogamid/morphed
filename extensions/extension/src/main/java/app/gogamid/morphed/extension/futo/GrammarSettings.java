@@ -99,7 +99,23 @@ public final class GrammarSettings extends Activity {
                 "to the provider shown. Nothing is sent just by opening AI Actions.");
         button("Actions (" + library.actions.size() + ")", this::actions);
         button("Providers (" + library.providers.size() + ")", this::providers);
+        button("Restart FUTO", this::confirmRestart);
         if (library.providers.isEmpty()) label("Start by adding a provider. Grammar is already in your action list.");
+    }
+
+    private void confirmRestart() {
+        new AlertDialog.Builder(this).setTitle("Restart FUTO?")
+                .setMessage("This closes AI Actions settings and reloads the keyboard. Saved prompts, icons, and provider settings are kept.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restart FUTO", (dialog, which) -> restartFuto())
+                .show();
+    }
+
+    private void restartFuto() {
+        finish();
+        // The keyboard and this screen share a process. Android rebinds the selected
+        // IME when needed; a fresh process rebuilds the action registry and icon cache.
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     private void actions() {
@@ -174,7 +190,8 @@ public final class GrammarSettings extends Activity {
         label("Use Provider default unless your model supports the selected level. Higher levels can take longer.");
         CheckBox favorite = check("Favorite (show first)", old != null && old.favorite);
         CheckBox shortcut = check("Show in FUTO actions", old != null && old.shortcut);
-        label("Restart FUTO after changing this switch. Then move the shortcut to Favorites in FUTO’s Edit actions.");
+        label("After saving shortcut or icon changes, use Restart FUTO in AI Actions settings. " +
+                "Then move the shortcut to Favorites in FUTO’s Edit actions.");
         Runnable save = () -> {
             if (value(name).isEmpty() || value(prompt).isEmpty()) {
                 toast("Enter a name and a prompt.");
@@ -195,7 +212,7 @@ public final class GrammarSettings extends Activity {
             if (index < 0) library.actions.add(next); else library.actions.set(index, next);
             persist(() -> {
                 actions();
-                if (restart) toast("Restart FUTO to update its action list.");
+                if (restart) confirmRestart();
             }, () -> {
                 if (index < 0) library.actions.remove(next); else library.actions.set(index, old);
             });
@@ -212,7 +229,10 @@ public final class GrammarSettings extends Activity {
             button("Delete action", () -> confirmDelete(old.name, () -> {
                 int index = library.actions.indexOf(old);
                 library.actions.remove(index);
-                persist(this::actions, () -> library.actions.add(index, old));
+                persist(() -> {
+                    actions();
+                    if (old.shortcut) confirmRestart();
+                }, () -> library.actions.add(index, old));
             }));
         }
         button("Cancel", this::actions);
