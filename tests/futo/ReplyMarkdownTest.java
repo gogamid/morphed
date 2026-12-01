@@ -13,6 +13,19 @@ public final class ReplyMarkdownTest {
         expect("![](https://example.com/image.png)", "![](https://example.com/image.png)");
         expect("***Betont*** und ~~alt~~", "Betont und alt", ReplyMarkdown.Style.BOLD, ReplyMarkdown.Style.ITALIC,
                 ReplyMarkdown.Style.STRIKE);
+        ReplyMarkdown table = ReplyMarkdown.parse("Intro\n\n| Name | Wert |\n| :--- | ---: |\n"
+                + "| **A** | 7 |\n| B \\| C | 12 |\n| D |\n\nEnde");
+        if (table.tables.size() != 1) throw new AssertionError("Expected one table");
+        ReplyMarkdown.Table grid = table.tables.get(0);
+        if (grid.rows.size() != 4 || grid.offset != "Intro\n\n".length() || !grid.align.get(1).endsWith(":")
+                || !"A".contentEquals(grid.rows.get(1).get(0).text)
+                || grid.rows.get(1).get(0).spans.get(0).style != ReplyMarkdown.Style.BOLD
+                || !"B | C".contentEquals(grid.rows.get(2).get(0).text)
+                || grid.rows.get(3).get(1).text.length() != 0
+                || !table.text.toString().endsWith("\n\nEnde")) throw new AssertionError("Unexpected table contents");
+        if (!ReplyMarkdown.parse("```\n| A | B |\n| --- | --- |\n```").tables.isEmpty()) {
+            throw new AssertionError("Code fences must not render tables");
+        }
     }
 
     private static void expect(String markdown, String expected, ReplyMarkdown.Style... styles) {

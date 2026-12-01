@@ -253,6 +253,7 @@ public final class Grammar {
         boolean closed;
         boolean waiting;
         boolean reviewVisible;
+        int resultX, resultY;
         Runnable deadline;
         int requestId;
         ActionLibrary.Provider provider;
@@ -399,6 +400,14 @@ public final class Grammar {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            View grip = theme.text("⠿", 18, theme.muted);
+            grip.setPadding(theme.dp(10), 0, theme.dp(10), 0);
+            grip.setMinHeight(theme.dp(44));
+            ((TextView) grip).setGravity(Gravity.CENTER);
+            header.addView(grip, 0);
+            bindDrag(grip);
+            bindDrag(title);
+            grip.setContentDescription("Drag to move result");
             TextView close = theme.compact("×", false, false, this::close);
             close.setContentDescription("Close result");
             header.addView(close);
@@ -411,10 +420,7 @@ public final class Grammar {
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
                 }
             };
-            TextView result = theme.text(renderReply(), 16, theme.ink);
-            result.setLineSpacing(theme.dp(3), 1f);
-            result.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(10));
-            scroll.addView(result);
+            scroll.addView(replyBody());
             card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
             View divider = new View(ime);
             divider.setBackgroundColor(theme.outline);
@@ -452,7 +458,120 @@ public final class Grammar {
                     new LinearLayout.LayoutParams(0, -2, 1.1f));
             card.addView(footer);
             if (!canWrite) card.addView(theme.text("The selection changed. You can still copy the result.", 12, theme.muted));
-            reviewVisible = show(card);
+            reviewVisible = show(card, false, true);
+        }
+
+        private View replyBody() {
+            LinearLayout body = new LinearLayout(ime);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(10));
+            if (formatted == null || formatted.text.length() == 0 && formatted.tables.isEmpty()) {
+                body.addView(replyText(lastResult));
+                return body;
+            }
+            int start = 0;
+            for (ReplyMarkdown.Table table : formatted.tables) {
+                if (table.offset > start) body.addView(replyText(renderReply(formatted, start, table.offset)));
+                body.addView(tableView(table));
+                start = table.offset;
+                if (start < formatted.text.length() && formatted.text.charAt(start) == '\n') start++;
+            }
+            if (start < formatted.text.length()) body.addView(replyText(renderReply(formatted, start, formatted.text.length())));
+            return body;
+        }
+
+        private TextView replyText(CharSequence text) {
+            TextView view = theme.text(text, 16, theme.ink);
+            view.setLineSpacing(theme.dp(3), 1f);
+            return view;
+        }
+
+        private View tableView(ReplyMarkdown.Table table) {
+            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(ime);
+            scroll.setFillViewport(false);
+            android.widget.TableLayout grid = new android.widget.TableLayout(ime);
+            int[] widths = new int[table.align.size()];
+            for (java.util.List<ReplyMarkdown> row : table.rows) {
+                for (int i = 0; i < row.size(); i++) {
+                    int estimate = (int) Math.min(232L, 24 + row.get(i).text.length() * 7L);
+                    widths[i] = Math.max(widths[i], Math.max(84, estimate));
+                }
+            }
+            for (int index = 0; index < table.rows.size(); index++) {
+                android.widget.TableRow row = new android.widget.TableRow(ime);
+                boolean header = index == 0;
+                for (int col = 0; col < widths.length; col++) {
+                    ReplyMarkdown cell = table.rows.get(index).get(col);
+                    TextView text = theme.text(renderReply(cell, 0, cell.text.length()), 14,
+                            header ? theme.cardInk : theme.ink);
+                    text.setPadding(theme.dp(8), theme.dp(7), theme.dp(8), theme.dp(7));
+                    String align = table.align.get(col);
+                    text.setGravity(Gravity.TOP | (align.endsWith(":")
+                            ? (align.startsWith(":") ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT)
+                            : Gravity.LEFT));
+                    android.graphics.drawable.GradientDrawable background = theme.rounded(
+                            header ? theme.card : theme.surface, 0);
+                    background.setStroke(theme.dp(1), theme.outline);
+                    text.setBackground(background);
+                    if (header) {
+                        text.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                        if (android.os.Build.VERSION.SDK_INT >= 28) text.setAccessibilityHeading(true);
+                    }
+                    row.addView(text, new android.widget.TableRow.LayoutParams(theme.dp(widths[col]), -1));
+                }
+                grid.addView(row, new android.widget.TableLayout.LayoutParams(-1, -2));
+            }
+            scroll.addView(grid, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+            return scroll;
+        }
+
+        private void bindDrag(View handle) {
+            handle.setOnTouchListener(new View.OnTouchListener() {
+                float downX, downY;
+                int left, top, width, height, initialX, initialY;
+                final android.graphics.Rect visible = new android.graphics.Rect();
+                boolean dragging;
+
+                @Override public boolean onTouch(View view, android.view.MotionEvent event) {
+                    Window window = dialog == null ? null : dialog.getWindow();
+                    if (window == null || !reviewVisible) return false;
+                    switch (event.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN:
+                            downX = event.getRawX();
+                            downY = event.getRawY();
+                            initialX = resultX; initialY = resultY;
+                            View decor = window.getDecorView();
+                            int[] location = new int[2];
+                            decor.getLocationOnScreen(location);
+                            left = location[0]; top = location[1];
+                            width = decor.getWidth(); height = decor.getHeight();
+                            decor.getWindowVisibleDisplayFrame(visible);
+                            dragging = false;
+                            return true;
+                        case android.view.MotionEvent.ACTION_MOVE:
+                            int dx = Math.round(event.getRawX() - downX);
+                            int dy = Math.round(event.getRawY() - downY);
+                            if (!dragging && Math.max(Math.abs(dx), Math.abs(dy)) < theme.dp(6)) return true;
+                            dragging = true;
+                            resultX = initialX + clamp(dx, visible.left - left, visible.right - left - width);
+                            resultY = initialY + clamp(dy, visible.top - top, visible.bottom - top - height);
+                            WindowManager.LayoutParams params = window.getAttributes();
+                            params.x = resultX; params.y = resultY;
+                            window.setAttributes(params);
+                            return true;
+                        case android.view.MotionEvent.ACTION_UP:
+                            if (!dragging) view.performClick();
+                            return true;
+                        case android.view.MotionEvent.ACTION_CANCEL:
+                            return true;
+                        default: return true;
+                    }
+                }
+            });
+        }
+
+        private static int clamp(int value, int lower, int upper) {
+            return lower <= upper ? Math.max(lower, Math.min(upper, value)) : 0;
         }
 
         LinearLayout card() {
@@ -602,11 +721,12 @@ public final class Grammar {
             }
         }
 
-        CharSequence renderReply() {
-            if (formatted == null || formatted.text.length() == 0) return lastResult;
-            SpannableStringBuilder text = new SpannableStringBuilder(formatted.text);
-            for (ReplyMarkdown.Span span : formatted.spans) {
-                int start = span.start, end = span.end, flags = Spannable.SPAN_EXCLUSIVE_EXCLUSIVE;
+        CharSequence renderReply(ReplyMarkdown markdown, int from, int to) {
+            SpannableStringBuilder text = new SpannableStringBuilder(markdown.text.subSequence(from, to));
+            for (ReplyMarkdown.Span span : markdown.spans) {
+                int start = Math.max(span.start, from) - from, end = Math.min(span.end, to) - from;
+                if (start >= end) continue;
+                int flags = Spannable.SPAN_EXCLUSIVE_EXCLUSIVE;
                 switch (span.style) {
                     case HEADING:
                         text.setSpan(new android.text.style.RelativeSizeSpan(1.25f), start, end, flags);
@@ -699,6 +819,10 @@ public final class Grammar {
         }
 
         boolean show(View content, boolean typing) {
+            return show(content, typing, false);
+        }
+
+        boolean show(View content, boolean typing, boolean floatingResult) {
             reviewVisible = false;
             AlertDialog previous = dialog;
             Window imeWindow = ime.getWindow().getWindow();
@@ -716,6 +840,11 @@ public final class Grammar {
             window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG);
             WindowManager.LayoutParams attributes = window.getAttributes();
             attributes.token = token;
+            if (floatingResult) {
+                attributes.gravity = Gravity.CENTER;
+                attributes.x = resultX;
+                attributes.y = resultY;
+            }
             window.setAttributes(attributes);
             window.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);

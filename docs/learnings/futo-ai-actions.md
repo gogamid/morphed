@@ -18,7 +18,9 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
    want the result. Open **AI Actions**. Check the source and provider shown
    in the picker; tapping a prompt sends the request immediately.
 5. The compact result card previews the answer as Markdown without correction
-   highlights. It supports headings, emphasis, lists, quotes, and code. HTML is
+   highlights. It supports headings, emphasis, lists, quotes, code, and pipe
+   tables. Swipe wide tables sideways. Drag the result card by its title bar
+   or grip; its position is kept for the current action. HTML is
    not executed, links are not clickable, and images are not loaded. The preview
    scrolls independently of **Try again**, **Copy**, and **Replace** (or **Insert**).
    Copy and Replace preserve the original response, including Markdown syntax.
