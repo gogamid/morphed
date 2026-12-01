@@ -17,12 +17,14 @@ Morphed only publishes the `.mpp` candidate; this does not require a FUTO fork.
 4. Select text in another app, or copy text and leave the cursor where you
    want the result. Open **AI Actions**. Check the source and provider shown
    in the picker; tapping a prompt sends the request immediately.
-5. The compact result card shows only the new draft and highlights changed
-   words inline. The preview scrolls independently of **Try again**, **Copy**,
-   and **Replace** (or **Insert** for clipboard input). Copy and Replace use
-   plain text. **⋯** contains **Replace & copy** and **Refine with a prompt…**.
-   Refine sends the current draft with your instruction to the same provider
-   and highlights changes relative to that draft. Try again starts from the
+5. The compact result card previews the answer as Markdown without correction
+   highlights. It supports headings, emphasis, lists, quotes, and code. HTML is
+   not executed, links are not clickable, and images are not loaded. The preview
+   scrolls independently of **Try again**, **Copy**, and **Replace** (or **Insert**).
+   Copy and Replace preserve the original response, including Markdown syntax.
+   **⋯** contains **Replace & copy** and **Refine with a prompt…**.
+   Refine sends the current draft with your instruction to the same provider.
+   Try again starts from the
    original input. Both can consume additional provider usage.
 6. **Settings → Actions → Edit action → Thinking level** sets reasoning effort
    for that prompt, including retries and refinements. **Provider default**
@@ -61,7 +63,8 @@ saved locally with the prompt. Choose a built-in icon again to replace it.
 
 **Ask AI** is a separate built-in action in FUTO's Edit actions. It opens an
 instruction box instead of running a saved prompt. It reads the current selection
-or clipboard and uses the default provider. No request is sent before tapping
+or clipboard and uses the default provider. If neither has text, it can answer
+the instruction directly. No request is sent before tapping
 **Run**. The same compact result card, retry, and refinement options apply.
 
 Some rich-text editors do not expose the full selection to the Android IME.

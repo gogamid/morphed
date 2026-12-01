@@ -35,7 +35,6 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -203,12 +202,12 @@ public final class Grammar {
                 notice(ime, "This editor did not provide the full selection. Copy the text, then place the cursor and try again.");
                 return;
             }
-            boolean fromClipboard = selection != null && selection.isEmpty() && selectionStart == selectionEnd;
-            String text = fromClipboard && !library.providers.isEmpty() ? copiedText(ime) : selection;
-            Session session = new Session(ime, editor, text, fromClipboard);
+            boolean noSelection = selection.isEmpty() && selectionStart == selectionEnd;
+            String text = noSelection && !library.providers.isEmpty() ? copiedText(ime) : selection;
+            Session session = new Session(ime, editor, text, noSelection);
             open = session;
             if (library.providers.isEmpty() || (!ask && library.actions.isEmpty()) ||
-                    text.trim().isEmpty() || text.length() > MAX_INPUT) {
+                    (!ask && text.trim().isEmpty()) || text.length() > MAX_INPUT) {
                 String message = library.providers.isEmpty() ? "Add a provider before sending any text."
                         : library.actions.isEmpty() ? "Add an action to get started."
                         : text.length() > MAX_INPUT ? "Use at most 32,000 characters, or split the text into sections."
@@ -260,7 +259,7 @@ public final class Grammar {
         ActionLibrary.Preset action;
         String lastResult;
         Attempt lastSuccessful;
-        List<TextChanges.Part> changes;
+        ReplyMarkdown formatted;
         InputConnection promptConnection;
 
         Session(InputMethodService ime, InputConnection editor, String input, boolean fromClipboard) {
@@ -306,7 +305,7 @@ public final class Grammar {
             show(panel.root);
         }
 
-        String source() { return fromClipboard ? "Clipboard" : "Selected text"; }
+        String source() { return fromClipboard ? (input.trim().isEmpty() ? "No source text" : "Clipboard") : "Selected text"; }
 
         void start(ActionLibrary.Preset preset, ActionLibrary.Provider target) {
             if (target == null) {
@@ -347,12 +346,12 @@ public final class Grammar {
             task = NETWORK.submit(() -> {
                 try {
                     String rewritten = WritingRequest.rewrite(config, baseline, retry, effort);
-                    List<TextChanges.Part> diff = TextChanges.diff(baseline, rewritten);
+                    ReplyMarkdown markdown = ReplyMarkdown.parse(rewritten);
                     MAIN.post(() -> {
                         if (!complete(id)) return;
                         lastResult = rewritten;
                         lastSuccessful = new Attempt(baseline, instruction, effort);
-                        changes = diff;
+                        formatted = markdown;
                         preview();
                     });
                 } catch (Exception e) {
@@ -412,7 +411,7 @@ public final class Grammar {
                     super.onMeasure(width, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
                 }
             };
-            TextView result = theme.text(diffText(), 16, theme.ink);
+            TextView result = theme.text(renderReply(), 16, theme.ink);
             result.setLineSpacing(theme.dp(3), 1f);
             result.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(10));
             scroll.addView(result);
@@ -603,24 +602,36 @@ public final class Grammar {
             }
         }
 
-        CharSequence diffText() {
-            int edited = 0;
-            for (TextChanges.Part part : changes) if (part.kind == TextChanges.ADDED) edited += part.text.length();
-            // A generated or entirely rewritten draft doesn't benefit from a solid highlight block.
-            if (edited == lastResult.length()) return lastResult;
-            SpannableStringBuilder text = new SpannableStringBuilder();
-            for (TextChanges.Part part : changes) {
-                if (part.kind == TextChanges.REMOVED) continue;
-                int start = text.length();
-                text.append(part.text);
-                if (part.kind == TextChanges.SAME) continue;
-                if (part.text.trim().isEmpty()) continue;
-                text.setSpan(new BackgroundColorSpan(theme.addition), start,
-                        text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                text.setSpan(new ForegroundColorSpan(theme.additionInk), start,
-                        text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                text.setSpan(new UnderlineSpan(), start,
-                        text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        CharSequence renderReply() {
+            if (formatted == null || formatted.text.length() == 0) return lastResult;
+            SpannableStringBuilder text = new SpannableStringBuilder(formatted.text);
+            for (ReplyMarkdown.Span span : formatted.spans) {
+                int start = span.start, end = span.end, flags = Spannable.SPAN_EXCLUSIVE_EXCLUSIVE;
+                switch (span.style) {
+                    case HEADING:
+                        text.setSpan(new android.text.style.RelativeSizeSpan(1.25f), start, end, flags);
+                        // Headings are bold as well.
+                    case BOLD:
+                        text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, flags);
+                        break;
+                    case ITALIC:
+                        text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), start, end, flags);
+                        break;
+                    case CODE:
+                        text.setSpan(new android.text.style.TypefaceSpan("monospace"), start, end, flags);
+                        text.setSpan(new BackgroundColorSpan(theme.card), start, end, flags);
+                        text.setSpan(new ForegroundColorSpan(theme.cardInk), start, end, flags);
+                        break;
+                    case QUOTE:
+                        text.setSpan(new ForegroundColorSpan(theme.muted), start, end, flags);
+                        break;
+                    case LINK:
+                        text.setSpan(new UnderlineSpan(), start, end, flags);
+                        break;
+                    case STRIKE:
+                        text.setSpan(new android.text.style.StrikethroughSpan(), start, end, flags);
+                        break;
+                }
             }
             return text;
         }
