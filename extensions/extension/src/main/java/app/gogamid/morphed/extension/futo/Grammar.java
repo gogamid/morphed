@@ -400,10 +400,10 @@ public final class Grammar {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            View grip = theme.text("⠿", 18, theme.muted);
+            TextView grip = theme.text("⠿", 18, theme.muted);
             grip.setPadding(theme.dp(10), 0, theme.dp(10), 0);
             grip.setMinHeight(theme.dp(44));
-            ((TextView) grip).setGravity(Gravity.CENTER);
+            grip.setGravity(Gravity.CENTER);
             header.addView(grip, 0);
             bindDrag(grip);
             bindDrag(title);
