@@ -1,3 +1,9 @@
+## [1.3.1](https://github.com/gogamid/morphed/compare/v1.3.0...v1.3.1) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* **speexx:** pin compatibility to 45.12.0 ([b3b306b](https://github.com/gogamid/morphed/commit/b3b306b99b5a8df558a8d9936e47c471c695c83c))
+
 ## [1.3.0](https://github.com/gogamid/morphed/compare/v1.2.1...v1.3.0) (2026-12-24)
 
 ### ✨ New Features

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "patches": [
     {
       "name": "Auth cookie",
@@ -19,30 +19,6 @@
           ],
           "formFactor": "MOBILE",
           "targets": [
-            {
-              "version": "34.0.0",
-              "versionCodes": {
-                "ARM64_V8A": 33307,
-                "ARMEABI_V7A": 33307,
-                "X86_64": 33307,
-                "X86": 33307
-              },
-              "isExperimental": false,
-              "minSdk": 22,
-              "description": null
-            },
-            {
-              "version": "44.4.0",
-              "versionCodes": {
-                "ARM64_V8A": 44400,
-                "ARMEABI_V7A": 44400,
-                "X86_64": 44400,
-                "X86": 44400
-              },
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
             {
               "version": "45.12.0",
               "versionCodes": {

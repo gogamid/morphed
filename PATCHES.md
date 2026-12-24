@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.3.0** (`main`) · **5 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.3.1** (`main`) · **5 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -28,7 +28,7 @@
 
 ## Speexx (com.speexx.speexxapp)
 
-**Supported versions:** `34.0.0` `44.4.0` `45.12.0`
+**Supported versions:** `45.12.0`
 
 | Patch | Details |
 |---|---|
