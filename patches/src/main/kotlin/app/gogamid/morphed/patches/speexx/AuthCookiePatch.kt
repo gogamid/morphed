@@ -13,7 +13,7 @@ package app.gogamid.morphed.patches.speexx
 import app.gogamid.morphed.patches.shared.Constants.COMPATIBILITY_SPEEXX
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.stringOption
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -54,7 +54,7 @@ val speexxAuthCookiePatch = bytecodePatch(
             "auth_expires must be ISO-8601 UTC (2027-02-22T07:41:33.507Z) or epoch milliseconds"
         }
 
-        val onCreate = classDefBy(MAIN_ACTIVITY).methods.single { it.name == "onCreate" }
+        val onCreate = mutableClassDefBy(MAIN_ACTIVITY).methods.single { it.name == "onCreate" }
         val loadUrlIndex = onCreate.implementation!!.instructions.indexOfFirst { instruction ->
             val method = (instruction as? ReferenceInstruction)?.reference as? MethodReference
             method?.definingClass == MAIN_ACTIVITY && method.name == "loadUrl"
