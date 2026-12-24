@@ -25,8 +25,6 @@ object Constants {
         // Google Play signing certificate.
         signatures = setOf("228c3532473b6834f41417c2c64fd771e4193544f3ac216f34de8b8f49b2cde6"),
         targets = listOf(
-            AppTarget(version = "34.0.0", versionCode = 33307, minSdk = 22),
-            AppTarget(version = "44.4.0", versionCode = 44400, minSdk = 29),
             AppTarget(version = "45.12.0", versionCode = 451202, minSdk = 29),
         ),
     )
