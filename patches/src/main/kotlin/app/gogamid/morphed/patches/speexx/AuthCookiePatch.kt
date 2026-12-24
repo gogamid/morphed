@@ -55,15 +55,27 @@ val speexxAuthCookiePatch = bytecodePatch(
         }
 
         val onCreate = mutableClassDefBy(MAIN_ACTIVITY).methods.single { it.name == "onCreate" }
-        val loadUrlIndex = onCreate.implementation!!.instructions.indexOfFirst { instruction ->
+        val instructions = onCreate.implementation!!.instructions
+        val loadUrlIndex = instructions.indexOfFirst { instruction ->
             val method = (instruction as? ReferenceInstruction)?.reference as? MethodReference
             method?.definingClass == MAIN_ACTIVITY && method.name == "loadUrl"
         }
-        check(loadUrlIndex >= 0) { "MainActivity.onCreate loadUrl call not found" }
+        // Cordova builds (34.0.0) load the portal via loadUrl; React Native builds (44.4.0)
+        // boot React Native from super.onCreate and mount the WebView afterwards. In both
+        // cases v0/v1 are dead at the insertion point, so they can carry the strings.
+        val insertIndex = if (loadUrlIndex >= 0) {
+            loadUrlIndex
+        } else {
+            val superIndex = instructions.indexOfFirst { instruction ->
+                val method = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                method?.definingClass == "Lcom/facebook/react/ReactActivity;" && method.name == "onCreate"
+            }
+            check(superIndex >= 0) { "MainActivity.onCreate super call not found" }
+            superIndex + 1
+        }
 
-        // p1 already holds launchUrl; v0/v1 are dead here and free for the injected strings.
         onCreate.addInstructions(
-            loadUrlIndex,
+            insertIndex,
             """
                 const-string v0, "$token"
                 const-string v1, "$expires"

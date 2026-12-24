@@ -20,13 +20,13 @@ object Constants {
     val COMPATIBILITY_SPEEXX = Compatibility(
         name = "Speexx",
         packageName = "com.speexx.speexxapp",
-        apkFileType = ApkFileType.APK,
         // Speexx orange.
         appIconColor = 0xF05A28,
         // Google Play signing certificate.
         signatures = setOf("228c3532473b6834f41417c2c64fd771e4193544f3ac216f34de8b8f49b2cde6"),
         targets = listOf(
             AppTarget(version = "34.0.0", versionCode = 33307, minSdk = 22),
+            AppTarget(version = "44.4.0", versionCode = 44400, minSdk = 29),
         ),
     )
 
